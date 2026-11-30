@@ -143,7 +143,7 @@ describe("MCP connection recovery", () => {
     ["session", "2099-01-18", VERSION],
     ["stateless", STATELESS, STATELESS],
     ["stateless", VERSION, VERSION],
-  ])("offers an evaluation-only first call after discovery and an unknown tool (%s, %s)", async (profile, revision, expected) => {
+  ])("offers a working first call after discovery, an unknown tool or invalid arguments (%s, %s)", async (profile, revision, expected) => {
     const stateless = profile === "stateless";
     const headers: Record<string, string> = { "MCP-Protocol-Version": revision };
     const params = stateless ? { _meta: { ...meta, "io.modelcontextprotocol/protocolVersion": revision } } : {};
@@ -152,13 +152,29 @@ describe("MCP connection recovery", () => {
     type FirstCheck = ReturnType<typeof import("../src/transport/onboarding").firstMcpCheck>;
     const listing = await listed.json() as {result: {tools: [{_meta: {"com.vizier/readiness": {first_check: FirstCheck}}}]}};
     const sample = listing.result.tools[0]._meta["com.vizier/readiness"].first_check;
-    const rejected = await handleHttpRequest(post("tools/call", { ...params, name: "wrong-tool", arguments: {} },
-      { ...headers, ...(stateless ? { "Mcp-Method": "tools/call", "Mcp-Name": "wrong-tool" } : {}) }));
-    const rejection = await rejected.json() as {error: {data: {tool_hint: {first_check: FirstCheck; automatic_tool_retry: boolean}}}};
-    const hint = rejection.error.data.tool_hint;
     expect(sample).toBeDefined();
-    expect(hint.first_check).toEqual(sample);
-    expect(hint.automatic_tool_retry).toBe(false);
+    for (const [name, failure] of [
+      ["wrong-tool", "unknown_tool"],
+      ["vizier_verify_action", "invalid_tool_arguments"],
+    ]) {
+      const rejected = await handleHttpRequest(post("tools/call", { ...params, name, arguments: {} },
+        { ...headers, ...(stateless ? { "Mcp-Method": "tools/call", "Mcp-Name": name } : {}) }));
+      expect(rejected.status).toBe(200);
+      const rejection = await rejected.json() as {error: {code: number; data: {
+        tool_failure: string; issues?: {path: string[]}[];
+        tool_hint: {first_check: FirstCheck; automatic_tool_retry: boolean};
+      }}};
+      expect(rejection.error.code).toBe(-32602);
+      expect(rejection.error.data.tool_failure).toBe(failure);
+      if (failure === "invalid_tool_arguments") {
+        expect(rejection.error.data.issues).toEqual(expect.arrayContaining([
+          expect.objectContaining({path: ["action"]}),
+        ]));
+      }
+      const hint = rejection.error.data.tool_hint;
+      expect(hint.first_check).toEqual(sample);
+      expect(hint.automatic_tool_retry).toBe(false);
+    }
     expect(sample.headers["MCP-Protocol-Version"]).toBe(expected);
     const result = await handleHttpRequest(new Request("https://vizier.example" + sample.endpoint, {
       method: sample.method, headers: sample.headers, body: JSON.stringify(sample.body),

@@ -30,6 +30,8 @@ describe('content-free standalone access telemetry', () => {
           .filter(e=>e?.event==='agenda_service_access');
         expect(events).toHaveLength(1);
         expect(events[0]).toMatchObject({service:'vizier',operation:method,outcome:expected,caller_kind:'owner_synthetic',access_mode:'unverified'});
+        if (method === 'tools/call') expect(events[0].mcp_tool_failure).toBe('unknown_tool');
+        else expect(events[0]).not.toHaveProperty('mcp_tool_failure');
         expect(events[0]).not.toHaveProperty('authorization');
         expect(JSON.stringify(events)).not.toMatch(/private-query|private-user-agent|private-path|private-id|private-tool|private-secret/);
       }
@@ -39,5 +41,27 @@ describe('content-free standalone access telemetry', () => {
       expect(events).toHaveLength(1);
       expect(events[0].outcome).toBe('access_rejected');
     } finally {log.mockRestore()}
+  });
+  it.each([
+    [null, 'invalid_tool_arguments', 'protocol_error', 200],
+    ['Bearer private-invalid-key', 'invalid_credential', 'access_rejected', 401],
+  ] as const)('records the bounded tool failure %s without submitted arguments', async (authorization, failure, outcome, status) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const response = await handleHttpRequest(new Request('https://vizier.example/mcp', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Accept: 'application/json',
+          ...(authorization ? {Authorization: authorization} : {})},
+        body: JSON.stringify({jsonrpc: '2.0', id: 'private-id', method: 'tools/call',
+          params: {name: 'vizier_verify_action', arguments: {private: 'private-value'}}}),
+      }), {apiKey: 'server-key'});
+      expect(response.status).toBe(status);
+      const events = log.mock.calls.flatMap(([row]) =>
+        typeof row === 'string' ? [JSON.parse(row)] : [])
+        .filter(row => row.event === 'agenda_service_access');
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({operation: 'tools/call', outcome, mcp_tool_failure: failure});
+      expect(JSON.stringify(events)).not.toContain('private-');
+    } finally { log.mockRestore(); }
   });
 });
