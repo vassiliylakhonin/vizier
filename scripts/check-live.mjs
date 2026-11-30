@@ -12,8 +12,8 @@
 //
 // The MCP probes are deliberately anonymous, because the credential-free path
 // is the one exposed to the world and the one no test can reach offline. That
-// costs four counted calls per run: this script is the only predictable
-// contributor to the `mcp` / `served` counter in GET /v1/insights.
+// adds counted calls per run; the owner marker keeps them out of observed
+// external usage.
 
 import { readFileSync } from "node:fs";
 
@@ -58,6 +58,29 @@ async function mcp(body, headers = {}) {
     body: JSON.stringify(body),
   });
   return { status: response.status, body: response.status === 202 ? null : await response.json() };
+}
+
+async function checkFirstToolCall(profile, listing) {
+  const tool = listing.body?.result?.tools?.find(item => item.name === "vizier_verify_action");
+  const example = tool?._meta?.["com.vizier/readiness"]?.first_check;
+  const safe = listing.status === 200 && !listing.body?.error &&
+    example?.method === "POST" && example.endpoint === "/mcp" &&
+    example.body?.method === "tools/call" && example.body.params?.name === "vizier_verify_action" &&
+    example.body.params.arguments?.action?.target === "synthetic.example.invalid";
+  check(`MCP ${profile} lists the synthetic first tool call`, safe);
+  if (!safe) return;
+
+  const headers = {};
+  for (const key of ["MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"]) {
+    if (typeof example.headers?.[key] === "string") headers[key] = example.headers[key];
+  }
+  const called = await mcp(example.body, headers);
+  const result = called.body?.result;
+  const decision = result?.structuredContent;
+  check(`MCP ${profile} first tool call returns a receipt and a BLOCK or REVIEW`,
+    called.status === 200 && called.body?.id === example.body.id && !called.body?.error &&
+    result?.isError === false && typeof decision?.receipt?.id === "string" &&
+    ["BLOCK", "REVIEW"].includes(decision.decision));
 }
 
 console.log(`${ORIGIN}\n`);
@@ -126,37 +149,7 @@ try {
     { jsonrpc: "2.0", id: "live-2", method: "tools/list" },
     { "MCP-Protocol-Version": SESSION_VERSION },
   );
-  check(
-    "MCP tools/list exposes vizier_verify_action",
-    listed.body.result?.tools?.some(
-      (tool) => tool.name === "vizier_verify_action",
-    ) === true,
-  );
-
-  // Anonymous enforcement boundary: a real decision that cannot grant ALLOW.
-  const example = JSON.parse(
-    readFileSync(new URL("../examples/allow.json", import.meta.url), "utf8"),
-  );
-  const called = await mcp(
-    {
-      jsonrpc: "2.0",
-      id: "live-3",
-      method: "tools/call",
-      params: { name: "vizier_verify_action", arguments: example },
-    },
-    { "MCP-Protocol-Version": SESSION_VERSION },
-  );
-  const decision = called.body.result?.structuredContent;
-  check(
-    "anonymous tools/call returns a receipt",
-    typeof decision?.receipt?.id === "string",
-    JSON.stringify(called.body).slice(0, 200),
-  );
-  check(
-    "anonymous tools/call cannot grant ALLOW",
-    decision?.decision !== undefined && decision.decision !== "ALLOW",
-    `decision was ${decision?.decision}`,
-  );
+  await checkFirstToolCall("session", listed);
 
   // Stateless profile: unchanged by the session work, and nothing else calls it.
   const discovered = await mcp(
@@ -228,6 +221,9 @@ try {
         const followed = await mcp(step.body, nextHeaders);
         check(`recovery ${next.profile} ${step.body.method} succeeds`, step.body.method === "notifications/initialized"
           ? followed.status === 202 : followed.status === 200 && followed.body.result?.tools?.[0]?.name === "vizier_verify_action");
+        if (next.profile === "stateless" && step.body.method === "tools/list") {
+          await checkFirstToolCall("stateless", followed);
+        }
       }
     }
   }

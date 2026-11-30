@@ -1,6 +1,6 @@
 import { assertEvaluationCannotAllow, EVALUATION_METADATA } from "./evaluation-boundary";
 import { mcpCallerCorrelation } from "./mcp-correlation";
-import { logServiceAccess, ACCESS_OPERATIONS } from "./access-telemetry";
+import { logServiceAccess, ACCESS_OPERATIONS, type McpToolFailure } from "./access-telemetry";
 import { z } from "zod";
 
 import { firstMcpCheck, grantReadiness, grantInstructions } from "./onboarding";
@@ -267,9 +267,25 @@ type ToolOutcome =
       readonly code: number;
       readonly status: number;
       readonly message: string;
-      readonly data?: unknown;
+      readonly failure: McpToolFailure;
+      readonly data?: Record<string, unknown>;
     }
   | { readonly kind: "result"; readonly result: Record<string, unknown> };
+
+function toolErrorResponse(id: string | number, outcome: Extract<ToolOutcome, {kind: "error"}>): Response {
+  return mcpError(id, outcome.code, outcome.message, outcome.status, {
+    ...outcome.data, tool_failure: outcome.failure,
+  });
+}
+
+function toolRecovery(request: Request, params: Record<string, unknown>) {
+  const stateless = usesStatelessProfile({params});
+  const revision = request.headers.get("MCP-Protocol-Version");
+  return {
+    ...toolDiscoveryHint(stateless, [verifyTool.name], revision),
+    first_check: firstMcpCheck(stateless, revision),
+  };
+}
 
 // One verification path for both profiles: authorization, argument validation,
 // and the decision are identical; only the JSON-RPC envelope differs.
@@ -292,14 +308,12 @@ async function runVerifyTool(
       code: -32001,
       status: 401,
       message: "The supplied Bearer token is not valid for enforcement mode.",
+      failure: "invalid_credential",
     };
   }
   if (params.name !== verifyTool.name) {
-    const stateless = usesStatelessProfile({params});
-    const revision = request.headers.get("MCP-Protocol-Version");
-    const hint = toolDiscoveryHint(stateless, [verifyTool.name], revision);
     return { kind: "error", code: -32602, status: 200, message: "Unknown tool name. Use vizier_verify_action.",
-      data: { tool_hint: { ...hint, first_check: firstMcpCheck(stateless, revision) } } };
+      failure: "unknown_tool", data: { tool_hint: toolRecovery(request, params) } };
   }
   const parsed = verificationRequestSchema.safeParse(params.arguments);
   if (!parsed.success) {
@@ -308,12 +322,14 @@ async function runVerifyTool(
       code: -32602,
       status: 200,
       message: "Tool arguments failed validation.",
+      failure: "invalid_tool_arguments",
       data: {
         issues: parsed.error.issues.map((issue) => ({
           code: issue.code,
           path: issue.path.map(String),
           message: issue.message,
         })),
+        tool_hint: toolRecovery(request, params),
       },
     };
   }
@@ -365,7 +381,7 @@ async function callVerifyTool(
     String(body.id),
   );
   return outcome.kind === "error"
-    ? mcpError(body.id, outcome.code, outcome.message, outcome.status, outcome.data)
+    ? toolErrorResponse(body.id, outcome)
     : mcpResult(body.id, outcome.result);
 }
 
@@ -509,13 +525,7 @@ async function handleSessionRequest(
         String(message.id),
       );
       return outcome.kind === "error"
-        ? mcpError(
-            message.id,
-            outcome.code,
-            outcome.message,
-            outcome.status,
-            outcome.data,
-          )
+        ? toolErrorResponse(message.id, outcome)
         : sessionResult(message.id, outcome.result);
     }
     default:
@@ -584,9 +594,14 @@ export async function handleMcpRequest(request: Request, options: TransportOptio
   let response = await handleMcpRequestInner(request, options, observation);
   const rejection = connectionRejections.get(response);
   let rpcError = false;
+  let toolFailure: McpToolFailure | undefined;
   try {
-    const body = await response.clone().json() as { error?: {data?: Record<string,unknown>}; result?: { isError?: boolean } };
+    const body = await response.clone().json() as {
+      error?: {data?: Record<string, unknown> & {tool_failure?: McpToolFailure}};
+      result?: {isError?: boolean};
+    };
     rpcError = body.error !== undefined || body.result?.isError === true;
+    toolFailure = body.error?.data?.tool_failure;
     if (rejection !== undefined && body.error?.data) {
       body.error.data.connection_hint = connectionHint(rejection, observation.connection);
       const headers = new Headers(response.headers);
@@ -597,6 +612,6 @@ export async function handleMcpRequest(request: Request, options: TransportOptio
   const timestamp = new Date().toISOString();
   const correlation = await mcpCallerCorrelation(request, options.mcpCorrelationKey, timestamp);
   logServiceAccess(request, observation.operation, response, rpcError, rejection, observation.connection,
-    correlation, observation.mcpTool, timestamp);
+    correlation, observation.mcpTool, timestamp, toolFailure);
   return response;
 }

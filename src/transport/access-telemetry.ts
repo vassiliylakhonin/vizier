@@ -1,5 +1,6 @@
 /** Content-free observations. Declared owner/probe labels are not authentication. */
 import type { McpRejection, McpConnectionObservation } from "./mcp-profiles";
+export type McpToolFailure = "unknown_tool" | "invalid_tool_arguments" | "invalid_credential";
 export const ACCESS_OPERATIONS = new Set([
   'initialize', 'server/discover', 'tools/list', 'tools/call', 'ping',
   'notifications/initialized', 'metadata', 'health', 'action', 'other',
@@ -9,7 +10,7 @@ const observed = new WeakSet<Response>();
 export const hasAccessObservation = (response: Response): boolean => observed.has(response);
 
 export function logServiceAccess(request: Request, operation: string, response: Response, rpcError = false, mcpRejection?: McpRejection, connection?: McpConnectionObservation, correlation?: { caller_hash: string | null; correlation_status: string },
-  mcpTool?: "vizier_verify_action" | "unknown" | null, timestamp?: string): void {
+  mcpTool?: "vizier_verify_action" | "unknown" | null, timestamp?: string, mcpToolFailure?: McpToolFailure): void {
   observed.add(response);
   try {
     const client = (request.headers.get('x-client-id') ?? '').toLowerCase();
@@ -31,6 +32,7 @@ export function logServiceAccess(request: Request, operation: string, response: 
       ...(connection ?? {}),
       ...(correlation ?? {}),
       ...(mcpTool === undefined ? {} : { mcp_tool: mcpTool }),
+      ...(mcpToolFailure === undefined ? {} : { mcp_tool_failure: mcpToolFailure }),
     }));
   } catch { /* Observability must not change authorization or response handling. */ }
 }
