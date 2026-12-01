@@ -265,25 +265,12 @@ Card = "4111-2222-3333-4444"</textarea>
       </div>
 
       <div class="card">
-        <div class="card-title">
-          <span>✍️ Approve or Reject Action (Supervisor)</span>
-        </div>
+        <div class="card-title"><span>Submit a signed vote</span></div>
         <div>
-          <label>Approver ID (e.g. security-officer-01)</label>
-          <input id="approverId" value="security-officer-01" />
+          <label for="signedVote">Signed vote JSON</label>
+          <textarea id="signedVote" placeholder="Paste the quorum-vote command output"></textarea>
         </div>
-        <div>
-          <label>Action SHA-256 Hash</label>
-          <input id="actionHash" placeholder="Hex SHA-256 hash" />
-        </div>
-        <div>
-          <label>Compliance Notes</label>
-          <input id="approvalNotes" value="Manual compliance review complete. Verified." />
-        </div>
-        <div style="display: flex; gap: 8px;">
-          <button class="btn success" style="flex: 1;" id="voteApproveBtn">Approve (Authorize)</button>
-          <button class="btn danger" style="flex: 1;" id="voteRejectBtn">Reject (Veto)</button>
-        </div>
+        <button class="btn success" id="submitVoteBtn">Submit vote</button>
         <div id="voteOutput" class="output-box">// Approval receipt will appear here</div>
       </div>
     </div>
@@ -437,37 +424,30 @@ client = openai.OpenAI(
         });
         const data = await res.json();
         out.innerText = JSON.stringify(data, null, 2);
-        if (data.action_hash) {
-          document.getElementById("actionHash").value = data.action_hash;
-        }
       } catch (err) {
         out.innerText = "Error: " + err.message;
       }
     }
 
-    async function voteQuorum(decision) {
+    async function voteQuorum() {
+      const rawVote = document.getElementById("signedVote").value.trim();
       const propId = document.getElementById("propLookupId").value.trim();
-      const approverId = document.getElementById("approverId").value.trim();
-      const actionHash = document.getElementById("actionHash").value.trim();
-      const notes = document.getElementById("approvalNotes").value.trim();
       const out = document.getElementById("voteOutput");
-      out.innerText = "Submitting decision...";
       try {
+        const vote = JSON.parse(rawVote);
+        if (vote?.proposal_id !== propId || typeof vote?.approval?.signature !== "string") {
+          out.textContent = "Supply the signed vote JSON for the selected proposal.";
+          return;
+        }
+        out.textContent = "Submitting decision...";
         const res = await fetch(ORIGIN + "/v1/quorum/approve", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Vizier-Key": getKey() },
-          body: JSON.stringify({
-            proposal_id: propId,
-            approver_id: approverId,
-            action_hash: actionHash,
-            decision: decision,
-            notes: notes
-          })
+          body: JSON.stringify(vote)
         });
-        const data = await res.json();
-        out.innerText = JSON.stringify(data, null, 2);
+        out.textContent = JSON.stringify(await res.json(), null, 2);
       } catch (err) {
-        out.innerText = "Error: " + err.message;
+        out.textContent = "Error: " + err.message;
       }
     }
 
@@ -564,8 +544,7 @@ client = openai.OpenAI(
     document.getElementById("screenEntityBtn").addEventListener("click", runSanctions50Screen);
     document.getElementById("dlpScanBtn").addEventListener("click", runDlpScan);
     document.getElementById("lookupProposalBtn").addEventListener("click", lookupProposal);
-    document.getElementById("voteApproveBtn").addEventListener("click", () => voteQuorum("APPROVE"));
-    document.getElementById("voteRejectBtn").addEventListener("click", () => voteQuorum("REJECT"));
+    document.getElementById("submitVoteBtn").addEventListener("click", voteQuorum);
     document.getElementById("createKeyBtn").addEventListener("click", createTenantKey);
     document.getElementById("refreshKeysBtn").addEventListener("click", loadKeys);
     document.querySelectorAll(".tab-btn").forEach(btn => {

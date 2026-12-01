@@ -117,29 +117,14 @@ async function sign() {
     ...(claims.single_use === true ? { single_use: true } : {}),
   };
 
-  const header = { alg: "ES256", kid: signingKey.kid, typ: TYP };
-  const signingInput = `${base64url(new TextEncoder().encode(JSON.stringify(header)))}.${base64url(
-    new TextEncoder().encode(canonicalize(payload)),
-  )}`;
-  const cryptoKey = await crypto.subtle.importKey(
-    "jwk",
-    signingKey,
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" },
-    cryptoKey,
-    new TextEncoder().encode(signingInput),
-  );
+  const token = await signClaims(signingKey, TYP, payload);
 
   stderr.write(
     `Grant ${payload.jti} for agent ${payload.sub}, valid until ${new Date(
       payload.exp * 1000,
     ).toISOString()}.\n`,
   );
-  stdout.write(`${signingInput}.${base64url(new Uint8Array(signature))}\n`);
+  stdout.write(`${token}\n`);
 }
 
 // Sign the principal's acceptance of one covenant draft (see
@@ -154,8 +139,18 @@ async function accept() {
   }
   const signingKey = JSON.parse(await readFile(keyPath, "utf8"));
   const acceptedAt = new Date(flag("accepted-at", new Date().toISOString())).toISOString();
-  const header = { alg: "ES256", kid: signingKey.kid, typ: "vizier-covenant-acceptance+jws" };
   const payload = { iss: principal, draft_hash: draftHash, accepted_at: acceptedAt };
+  stdout.write(`${JSON.stringify({
+    accepted_at: acceptedAt,
+    acceptance_jws: await signClaims(signingKey, "vizier-covenant-acceptance+jws", payload),
+  }, null, 2)}\n`);
+}
+
+async function signClaims(signingKey, typ, payload) {
+  if (signingKey.kty !== "EC" || signingKey.crv !== "P-256" || !signingKey.d || !signingKey.kid) {
+    fail("--key must be a named EC P-256 private JWK");
+  }
+  const header = { alg: "ES256", kid: signingKey.kid, typ };
   const signingInput = `${base64url(new TextEncoder().encode(JSON.stringify(header)))}.${base64url(
     new TextEncoder().encode(canonicalize(payload)),
   )}`;
@@ -165,10 +160,31 @@ async function accept() {
   const signature = await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" }, cryptoKey, new TextEncoder().encode(signingInput),
   );
-  stdout.write(`${JSON.stringify({
-    accepted_at: acceptedAt,
-    acceptance_jws: `${signingInput}.${base64url(new Uint8Array(signature))}`,
-  }, null, 2)}\n`);
+  return `${signingInput}.${base64url(new Uint8Array(signature))}`;
+}
+
+async function signQuorumVote() {
+  const keyPath = flag("key");
+  const proposalPath = flag("proposal");
+  const approverId = flag("approver");
+  const decision = flag("decision");
+  if (!keyPath || !proposalPath || !approverId || !["APPROVE", "REJECT"].includes(decision)) {
+    fail("quorum-vote needs --key <private jwk>, --proposal <reviewed proposal>, --approver <id> and --decision APPROVE or REJECT");
+  }
+  const proposal = JSON.parse(await readFile(proposalPath, "utf8"));
+  const approvedHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalize(proposal.action)));
+  if (!/^prp_[0-9a-zA-Z_-]+$/.test(proposal.proposal_id) ||
+      !["verification", "model_proxy"].includes(proposal.purpose) ||
+      Buffer.from(approvedHash).toString("hex") !== proposal.action_hash ||
+      !Number.isFinite(Date.parse(proposal.expires_at)) || Date.parse(proposal.expires_at) <= Date.now()) {
+    fail("the proposal is invalid, expired or its action does not match its hash");
+  }
+  const vote = { approver_id: approverId, action_hash: proposal.action_hash, decision, timestamp: new Date().toISOString() };
+  const signingKey = JSON.parse(await readFile(keyPath, "utf8"));
+  const signature = await signClaims(signingKey, "vizier-quorum-approval+jws", {
+    proposal_id: proposal.proposal_id, purpose: proposal.purpose, ...vote,
+  });
+  stdout.write(`${JSON.stringify({ proposal_id: proposal.proposal_id, approval: { ...vote, signature } }, null, 2)}\n`);
 }
 
 const command = argv[2];
@@ -178,12 +194,15 @@ if (command === "keygen") {
   await sign();
 } else if (command === "accept") {
   await accept();
+} else if (command === "quorum-vote") {
+  await signQuorumVote();
 } else {
   stderr.write(
     "usage:\n" +
       "  node scripts/mint-grant.mjs keygen --kid <key-id> [--out principal.jwk.json]\n" +
       "  node scripts/mint-grant.mjs sign --key <private jwk> --grant <claims json> [--ttl 3600]\n" +
-      "  node scripts/mint-grant.mjs accept --key <private jwk> --principal <id> --draft-hash <hex>\n",
+      "  node scripts/mint-grant.mjs accept --key <private jwk> --principal <id> --draft-hash <hex>\n" +
+      "  node scripts/mint-grant.mjs quorum-vote --key <private jwk> --proposal <json> --approver <id> --decision <APPROVE|REJECT>\n",
   );
   exit(command === undefined ? 1 : 1);
 }

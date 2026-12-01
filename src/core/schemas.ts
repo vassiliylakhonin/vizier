@@ -135,7 +135,7 @@ export const quorumApprovalSchema = z.strictObject({
   timestamp: z.iso.datetime({ offset: true }),
   decision: z.enum(["APPROVE", "REJECT"]).default("APPROVE"),
   grant_token: z.string().optional(),
-  signature: z.string().optional(),
+  signature: z.string().max(8192).optional(),
   notes: z.string().max(1024).optional(),
 });
 

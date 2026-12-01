@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
 import {
   generateApiKey,
   authenticateKey,
@@ -309,6 +309,72 @@ describe("Admin API Key Management HTTP Endpoints", () => {
     expect(res2.status).toBe(429);
     const err = (await res2.json()) as { error: { code: string } };
     expect(err.error.code).toBe("QUOTA_EXCEEDED");
+  });
+
+  it("keeps shared administrative routes restricted to the operator", async () => {
+    const db = createTestD1();
+    const key = await generateApiKey(db, { org_id: "tenant-a", name: "Tenant A" });
+    const routes = [
+      ["/v1/circuit-breaker/reset", "POST"],
+      ["/v1/sanctions/entries", "POST"],
+      ["/v1/grants/revoke", "POST"],
+      ["/v1/quorum/propose", "POST"],
+      ["/v1/quorum/approve", "POST"],
+      ["/v1/quorum/proposals/prp_fixture", "GET"],
+      ["/v1/insights", "GET"],
+    ];
+    for (const [path, method] of routes) {
+      const result = await handleHttpRequest(new Request(`https://vizier.local${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${key.key}`, "Content-Type": "application/json" },
+        ...(method === "POST" ? { body: "{}" } : {}),
+      }), { apiKey: MASTER_KEY, db });
+      expect(result.status, path).toBe(401);
+    }
+    const result = await handleHttpRequest(new Request("https://vizier.local/v1/circuit-breaker/reset", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${MASTER_KEY}`, "Content-Type": "application/json" },
+      body: "{}",
+    }), { apiKey: MASTER_KEY, db });
+    expect(result.status).toBe(503); // Operator authentication passed before the KV availability check.
+  });
+
+  it("isolates circuit breaker state by authenticated organization", async () => {
+    const db = createTestD1();
+    const a = await generateApiKey(db, { org_id: "tenant-a", name: "Tenant A" });
+    const b = await generateApiKey(db, { org_id: "tenant-b", name: "Tenant B" });
+    const entries = new Map<string, string>();
+    const kv = {
+      get: async (key: string) => entries.get(key) ?? null,
+      delete: async (key: string) => { entries.delete(key); },
+      put: async (key: string, value: string) => { entries.set(key, value); },
+    } as unknown as KVNamespace;
+    async function verify(key: string) {
+      const response = await handleHttpRequest(new Request("https://vizier.local/v1/verify", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agent: { id: "test-agent", owner: null }, principal: { id: "test-principal" },
+          action: { type: "test", target: "test", parameters: {} },
+          authority: { allowed_actions: ["test"], constraints: { max_session_actions: 1 } },
+          context: { request_id: null, session_id: "shared-label", timestamp: null, source: "rest" },
+        }),
+      }), { apiKey: MASTER_KEY, db, circuitBreakerKv: kv });
+      return response.json();
+    }
+    expect(await verify(a.key)).toMatchObject({ decision: "ALLOW" });
+    expect(await verify(a.key)).toMatchObject({ decision: "BLOCK", reason_codes: ["CIRCUIT_TRIPPED:BUDGET_EXCEEDED"] });
+    expect(await verify(b.key)).toMatchObject({ decision: "ALLOW" });
+    expect(await verify(MASTER_KEY)).toMatchObject({ decision: "ALLOW" });
+    expect(await verify(b.key)).toMatchObject({ decision: "BLOCK" });
+    const reset = await handleHttpRequest(new Request("https://vizier.local/v1/circuit-breaker/reset", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${MASTER_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ org_id: "tenant-a", session_id: "shared-label" }),
+    }), { apiKey: MASTER_KEY, db, circuitBreakerKv: kv });
+    expect(reset.status).toBe(200);
+    expect(await verify(a.key)).toMatchObject({ decision: "ALLOW" });
+    expect(await verify(b.key)).toMatchObject({ decision: "BLOCK" });
   });
 
   it("resets usage counter when a new calendar month begins", async () => {

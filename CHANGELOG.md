@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use signed quorum votes and an atomic D1 state transition for authorization. The model proxy and the three verification transports observe the same single-use voting rules.
+- Apply the verification policy consistently over REST, MCP and A2A. Isolate tenant session state and require an operator key for shared controls.
+- Python MCP verifies fresh, request-bound ES256 receipts and fails closed when connected authorization cannot finish. Offline screening returns REVIEW for actions that pass local checks.
+
 - Proof pack: new claim P12, a paired Approve/Reject test on identical
   deployment state (the rejection leaves no cloud effect and is not consumed;
   the approval completes with its effect witnessed), following the

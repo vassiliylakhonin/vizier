@@ -2,14 +2,12 @@ import { assertEvaluationCannotAllow, EVALUATION_METADATA } from "./evaluation-b
 import { z } from "zod";
 
 import { verificationRequestSchema } from "../core/index";
-import { verifyWithGrantLifecycle } from "./grant-lifecycle";
+import { verifyTransportAction } from "./verification";
 import {
   jsonResponse,
   readLimitedJson,
   type TransportOptions,
   TransportRequestError,
-  resolvePrincipalKeys,
-  resolveSignedGrantMode,
 } from "./shared";
 import { authorizeEnforcement } from "./auth";
 import { SERVICE_VERSION } from "../version";
@@ -416,16 +414,7 @@ export async function handleA2aRequest(
     context: { ...verification.data.context, source: "a2a" as const },
   };
   const evaluationOnly = demo || authorization === "evaluation";
-  const result = await verifyWithGrantLifecycle(
-    normalizedRequest,
-    {
-      trustedAuthority: authorization === "authenticated" && !demo,
-      principalKeys: demo ? undefined : resolvePrincipalKeys(options),
-      signedGrantMode: demo ? "required" : resolveSignedGrantMode(options),
-    },
-    options,
-    { enforce: !evaluationOnly },
-  );
+  const result = await verifyTransportAction(normalizedRequest, options, { enforce: !evaluationOnly, demo });
   if (evaluationOnly) assertEvaluationCannotAllow(result.decision);
   const contextId =
     sendMessage.data.message.contextId ?? `ctx_${crypto.randomUUID()}`;

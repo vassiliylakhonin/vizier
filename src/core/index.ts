@@ -97,12 +97,10 @@ export type {
   NumericUnit,
 } from "./numeric-consistency";
 export {
-  clearMemoryProposalStore,
   computeActionHash,
   consumeQuorumProposal,
   createQuorumProposal,
   evaluateQuorum,
-  generateProposalId,
   getQuorumProposal,
   recordQuorumApproval,
 } from "./quorum";

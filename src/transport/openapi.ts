@@ -462,7 +462,7 @@ export function createOpenApiDocument(
         post: {
           operationId: "proposeQuorum",
           tags: ["Quorum"],
-          summary: "Propose a dual-control quorum action",
+          summary: "Create a durable quorum proposal using the operator credential",
           responses: {
             "201": { description: "Quorum proposal created." },
             ...ERROR_RESPONSE_REFS,
@@ -473,7 +473,8 @@ export function createOpenApiDocument(
         post: {
           operationId: "approveQuorum",
           tags: ["Quorum"],
-          summary: "Record approval or rejection for a quorum proposal",
+          summary: "Submit a registered approver's signed vote",
+          description: "Requires the operator credential and a compact ES256 signature binding the exact proposal, purpose and vote.",
           responses: {
             "200": { description: "Quorum approval recorded." },
             ...ERROR_RESPONSE_REFS,

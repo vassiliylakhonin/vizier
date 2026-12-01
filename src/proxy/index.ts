@@ -6,7 +6,7 @@ import {
   scanDlpText,
 } from "../core/dlp";
 import {
-  computeActionHash,
+  evaluateQuorum,
   consumeQuorumProposal,
   createQuorumProposal,
   getQuorumProposal,
@@ -18,10 +18,11 @@ import { signCompactJws } from "../crypto/jws";
 import {
   jsonResponse,
   readLimitedJson,
+  resolveQuorumApproverKeys,
   type TransportOptions,
   TransportRequestError,
 } from "../transport/shared";
-import { authorizeEnforcement } from "../transport/auth";
+import { resolveEnforcement } from "../transport/auth";
 import type { VerificationRequest } from "../core/schemas";
 
 export interface ProxyMessage {
@@ -108,32 +109,6 @@ function extractTextFromContent(
  * Validates Vizier authentication.
  * Supports root master key (VIZIER_API_KEY) and tenant keys (vz_live_...).
  */
-async function checkProxyAuth(
-  request: Request,
-  options: TransportOptions,
-): Promise<{ ok: boolean; status: number; code: string; message: string }> {
-  if (!options.apiKey || options.apiKey.length === 0) {
-    return { ok: true, status: 200, code: "", message: "" };
-  }
-  const auth = await authorizeEnforcement(request, options.apiKey, { db: options.db });
-  if (auth === "authenticated" || auth === "evaluation") {
-    return { ok: true, status: 200, code: "", message: "" };
-  }
-  if (auth === "quota_exceeded") {
-    return {
-      ok: false,
-      status: 429,
-      code: "QUOTA_EXCEEDED",
-      message: "Vizier Proxy: Monthly API quota exceeded for this API key. Upgrade your tier to proceed.",
-    };
-  }
-  return {
-    ok: false,
-    status: 401,
-    code: "invalid_api_key",
-    message: "Unauthorized: Invalid or missing Vizier API key. Provide it via 'Authorization: Bearer <key>' or 'X-Vizier-Key' header.",
-  };
-}
 
 interface UpstreamResolution {
   readonly upstreamUrl?: string;
@@ -314,15 +289,14 @@ export async function handleChatCompletions(
   const startedAt = performance.now();
 
   // 1. Authentication
-  const authCheck = await checkProxyAuth(request, options);
-  if (!authCheck.ok) {
-    return openAiError(
-      authCheck.message,
-      authCheck.code,
-      authCheck.status,
-      "authentication_error",
-    );
+  const auth = await resolveEnforcement(request, options.apiKey, { db: options.db });
+  if (auth.status === "quota_exceeded") {
+    return openAiError("Vizier Proxy: Monthly API quota exceeded.", "QUOTA_EXCEEDED", 429, "authentication_error");
   }
+  if (auth.status === "denied") {
+    return openAiError("Unauthorized: supply a valid Vizier API key.", "invalid_api_key", 401, "authentication_error");
+  }
+  const organization = auth.status === "authenticated" && auth.role === "tenant" ? auth.organization : undefined;
 
   // 2. Parse request body
   let rawBody: unknown;
@@ -411,6 +385,7 @@ export async function handleChatCompletions(
       const cbResult = await evaluateEdgeCircuitBreaker(
         options.circuitBreakerKv,
         promptVerificationRequest,
+        { organization },
       );
 
       if (cbResult.tripped) {
@@ -524,6 +499,11 @@ export async function handleChatCompletions(
     });
   }
 
+interface ChatCompletionFunction {
+  readonly name?: string;
+  readonly arguments?: string;
+}
+
 interface ChatCompletionResponse {
   readonly id?: string;
   readonly object?: string;
@@ -531,14 +511,8 @@ interface ChatCompletionResponse {
     readonly message?: {
       readonly role?: string;
       readonly content?: string | null;
-      readonly tool_calls?: readonly {
-        readonly id?: string;
-        readonly type?: string;
-        readonly function?: {
-          readonly name?: string;
-          readonly arguments?: string;
-        };
-      }[];
+      readonly function_call?: ChatCompletionFunction;
+      readonly tool_calls?: readonly { readonly function?: ChatCompletionFunction }[];
     };
   }[];
   readonly [key: string]: unknown;
@@ -552,11 +526,14 @@ interface ChatCompletionResponse {
     return openAiError("Upstream returned non-JSON response.", "invalid_upstream_response", 502);
   }
 
+  let claimApproval: (() => Promise<boolean>) | undefined;
   const choices = responseData.choices;
   if (Array.isArray(choices) && choices.length > 0) {
     for (const choice of choices) {
-      const toolCalls = choice?.message?.tool_calls;
-      if (Array.isArray(toolCalls) && toolCalls.length > 0) {
+      const message = choice?.message;
+      const toolCalls = Array.isArray(message?.tool_calls) ? [...message.tool_calls] : [];
+      if (message?.function_call) toolCalls.push({ function: message.function_call });
+      if (toolCalls.length > 0) {
         for (let tIdx = 0; tIdx < toolCalls.length; tIdx++) {
           const toolCall = toolCalls[tIdx];
           const fnName = toolCall?.function?.name || "unknown_tool";
@@ -625,6 +602,7 @@ interface ChatCompletionResponse {
             const toolCbRes = await evaluateEdgeCircuitBreaker(
               options.circuitBreakerKv,
               toolVerifyRequest,
+              { organization },
             );
 
             if (toolCbRes.tripped) {
@@ -715,127 +693,39 @@ interface ChatCompletionResponse {
             customQuorumActions.includes(fnName);
 
           if (isSensitive) {
-            const suppliedProposalId = request.headers.get("X-Quorum-Proposal-Id");
-            let quorumApproved = false;
-
-            const currentAction: VerificationRequest["action"] = {
-              type: fnName,
-              target: fnName,
-              parameters: parsedArgs as VerificationRequest["action"]["parameters"],
-            };
-            const currentActionHash = await computeActionHash(currentAction);
-
-            if (suppliedProposalId && options.circuitBreakerKv !== undefined) {
-              const prop = await getQuorumProposal(
-                suppliedProposalId,
-                options.circuitBreakerKv,
-              );
-
-              if (prop === null) {
-                return openAiError(
-                  `Vizier Quorum Gate: proposal '${suppliedProposalId}' not found.`,
-                  "PROPOSAL_NOT_FOUND",
-                  403,
-                  "vizier_proposal_not_found",
-                  `tool_calls[${tIdx}]`,
-                  { proposal_id: suppliedProposalId },
-                );
-              }
-
-              if (prop.status === "CONSUMED") {
-                return openAiError(
-                  `Vizier Quorum Gate: proposal '${suppliedProposalId}' has already been executed. Dual-control proposals are single-use and cannot be replayed.`,
-                  "PROPOSAL_ALREADY_CONSUMED",
-                  403,
-                  "vizier_proposal_already_consumed",
-                  `tool_calls[${tIdx}]`,
-                  { proposal_id: suppliedProposalId },
-                );
-              }
-
-              if (prop.status === "EXPIRED" || Date.parse(prop.expires_at) < Date.now()) {
-                return openAiError(
-                  `Vizier Quorum Gate: proposal '${suppliedProposalId}' has expired.`,
-                  "PROPOSAL_EXPIRED",
-                  403,
-                  "vizier_proposal_expired",
-                  `tool_calls[${tIdx}]`,
-                  { proposal_id: suppliedProposalId, expires_at: prop.expires_at },
-                );
-              }
-
-              if (prop.action_hash !== currentActionHash) {
-                return openAiError(
-                  `Vizier Quorum Gate: proposal '${suppliedProposalId}' action hash does not match current tool call. Dual-control approval cannot be reused across different actions or parameters.`,
-                  "QUORUM_ACTION_MISMATCH",
-                  403,
-                  "vizier_quorum_action_mismatch",
-                  `tool_calls[${tIdx}]`,
-                  {
-                    proposal_id: suppliedProposalId,
-                    expected_action_hash: currentActionHash,
-                    proposal_action_hash: prop.action_hash,
-                  },
-                );
-              }
-
-              if (prop.status === "APPROVED") {
-                const consumed = await consumeQuorumProposal(
-                  suppliedProposalId,
-                  options.circuitBreakerKv,
-                  currentActionHash,
-                );
-                if (consumed) {
-                  quorumApproved = true;
-                } else {
-                  return openAiError(
-                    `Vizier Quorum Gate: proposal '${suppliedProposalId}' has already been executed. Dual-control proposals are single-use and cannot be replayed.`,
-                    "PROPOSAL_ALREADY_CONSUMED",
-                    403,
-                    "vizier_proposal_already_consumed",
-                    `tool_calls[${tIdx}]`,
-                    { proposal_id: suppliedProposalId },
-                  );
-                }
-              }
+            if (auth.status !== "authenticated" || auth.role !== "master") {
+              return openAiError("Sensitive model tools require operator authorization.", "QUORUM_OPERATOR_REQUIRED", 403);
             }
-
-            if (!quorumApproved) {
-              // Auto-create proposal in KV if KV is available
-              let createdProposalId = `prp_${crypto.randomUUID().slice(0, 12)}`;
-              if (options.circuitBreakerKv !== undefined) {
-                const newProp = await createQuorumProposal({
-                  kv: options.circuitBreakerKv,
-                  proposer: { id: sessionId, owner: null },
-                  action: {
-                    type: fnName,
-                    target: fnName,
-                    parameters: parsedArgs as VerificationRequest["action"]["parameters"],
-                  },
-                  constraints: {
-                    min_approvals: 2,
-                  },
-                });
-                createdProposalId = newProp.proposal_id;
+            if (claimApproval) {
+              return openAiError("Verify one sensitive model action per response.", "QUORUM_MULTIPLE_ACTIONS", 403);
+            }
+            const db = options.db;
+            const registry = resolveQuorumApproverKeys(options);
+            if (!db || registry.size === 0) {
+              return openAiError("Durable storage and a trusted reviewer registry are required.", "QUORUM_UNAVAILABLE", 503);
+            }
+            const agent = { id: sessionId, owner: null };
+            const action = { type: fnName, target: fnName, parameters: parsedArgs as VerificationRequest["action"]["parameters"] };
+            const constraints = { min_approvals: 2 };
+            const id = request.headers.get("X-Quorum-Proposal-Id");
+            if (id) {
+              const proposal = await getQuorumProposal(db, id);
+              const quorum = await evaluateQuorum(proposal, { purpose: "model_proxy", agent, action, constraints }, registry);
+              if (!proposal || !quorum.satisfied || quorum.validUntilMs === undefined) {
+                return openAiError("The model tool has no matching quorum approval.",
+                  quorum.reasonCode ?? "QUORUM_NOT_MET", 403, "vizier_quorum_required", `tool_calls[${tIdx}]`, quorum.details);
               }
-
-              console.warn(
-                JSON.stringify({
-                  event: "vizier.proxy.quorum_required",
-                  session_id: sessionId,
-                  tool_name: fnName,
-                  proposal_id: createdProposalId,
-                }),
-              );
-
+              const validUntilMs = quorum.validUntilMs;
+              claimApproval = () => consumeQuorumProposal(db, proposal, validUntilMs);
+            } else {
+              const proposal = await createQuorumProposal({ db, purpose: "model_proxy", proposer: agent, action, constraints });
               return openAiError(
-                `Vizier Quorum Gate: sensitive tool '${fnName}' requires dual-control approval (4-eyes principle). Proposal created: ${createdProposalId}`,
-                "QUORUM_REQUIRED",
-                403,
-                "vizier_quorum_required",
-                `tool_calls[${tIdx}]`,
+                `Vizier Quorum Gate: sensitive tool '${fnName}' requires two registered approvers.`,
+                "QUORUM_REQUIRED", 403, "vizier_quorum_required", `tool_calls[${tIdx}]`,
                 {
-                  proposal_id: createdProposalId,
+                  proposal_id: proposal.proposal_id,
+                  action_hash: proposal.action_hash,
+                  purpose: proposal.purpose,
                   action_type: fnName,
                   required_approvals: 2,
                   status: "PROPOSED",
@@ -844,9 +734,15 @@ interface ChatCompletionResponse {
               );
             }
           }
+
         }
       }
     }
+  }
+
+  if (claimApproval && !await claimApproval()) {
+    return openAiError("The quorum state changed or expired.", "PROPOSAL_ALREADY_CONSUMED", 403,
+      "vizier_proposal_already_consumed");
   }
 
   // 7. Mint cryptographic JWS receipt if signing key configured

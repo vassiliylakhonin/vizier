@@ -1,3 +1,4 @@
+import { quorumDenied } from "../core/quorum";
 import type { D1Database } from "@cloudflare/workers-types";
 
 import { decodeCompactJws } from "../crypto/jws";
@@ -176,6 +177,7 @@ export async function pruneGrantLifecycle(db: D1Database, nowSeconds: number): P
 export interface GrantLifecycleOptions {
   /** Consume single-use grants and claim budget on ALLOW. False for evaluation-only paths. */
   readonly enforce: boolean;
+  readonly claimQuorum?: () => Promise<boolean>;
 }
 
 interface BudgetClaim {
@@ -474,7 +476,11 @@ async function decideWithGrantLifecycle(
 ): Promise<VerificationResponse> {
   const hints = readHints(request.grant);
   if (hints === null) {
-    return verifyAction(request, verifyOptions);
+    const result = await verifyAction(request, verifyOptions);
+    if (result.decision === "ALLOW" && lifecycle.claimQuorum && !await lifecycle.claimQuorum()) {
+      return verifyAction(request, { ...verifyOptions, quorum: quorumDenied("PROPOSAL_ALREADY_CONSUMED") });
+    }
+    return result;
   }
   const now = Math.floor(Date.now() / 1000);
   const revoked = new Set(parseStaticRevocations(options.revokedGrantSource));
@@ -574,10 +580,9 @@ async function decideWithGrantLifecycle(
     }
   }
 
-  if (!hints.singleUse) return result;
-  if (await claimConsumption(options, hints)) {
-    return result;
-  }
+  const grantClaimed = !hints.singleUse || await claimConsumption(options, hints);
+  const quorumClaimed = grantClaimed && (!lifecycle.claimQuorum || await lifecycle.claimQuorum());
+  if (quorumClaimed) return result;
   if (claimedBudget && db !== undefined && budgetClaim !== null) {
     await releaseBudget(db, budgetClaim);
   }
@@ -586,7 +591,9 @@ async function decideWithGrantLifecycle(
   }
   return verifyAction(
     request,
-    withState(new Set([...used, hints.jti]), budgetState, usageState),
+    grantClaimed
+      ? { ...withState(used, budgetState, usageState), quorum: quorumDenied("PROPOSAL_ALREADY_CONSUMED") }
+      : withState(new Set([...used, hints.jti]), budgetState, usageState),
   );
 }
 

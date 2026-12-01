@@ -1,9 +1,8 @@
-import base64
 import io
 import json
-import time
 import pytest
 
+from vizier import __version__
 from vizier.mcp import VizierMCPServer, run_mcp_server, TOOLS_METADATA
 
 
@@ -45,7 +44,7 @@ def test_initialize_handshake(mcp_server):
     assert resp["id"] == 1
     assert resp["result"]["protocolVersion"] == "2024-11-05"
     assert resp["result"]["serverInfo"]["name"] == "vizier-guard"
-    assert resp["result"]["serverInfo"]["version"] == "0.3.4"
+    assert resp["result"]["serverInfo"]["version"] == __version__
     assert resp["result"]["capabilities"]["tools"]["listChanged"] is False
     assert "deterministic authorization" in resp["result"]["instructions"].lower()
 
@@ -107,7 +106,7 @@ def test_tools_list(mcp_server):
     }
 
 
-def test_screen_action_allow(mcp_server):
+def test_offline_screen_requires_review(mcp_server):
     req = json.dumps({
         "jsonrpc": "2.0",
         "id": 3,
@@ -125,10 +124,9 @@ def test_screen_action_allow(mcp_server):
     assert resp["id"] == 3
     result = resp["result"]
     assert result["isError"] is False
-    assert "Decision: ALLOW" in result["content"][0]["text"]
-    assert result["structuredContent"]["decision"] == "ALLOW"
-    assert result["structuredContent"]["receipt_id"] is not None
-    assert result["structuredContent"]["receipt"]["valid"] is True
+    assert "Decision: REVIEW" in result["content"][0]["text"]
+    assert result["structuredContent"]["decision"] == "REVIEW"
+    assert result["structuredContent"]["receipt"] is None
 
 
 def test_screen_action_block_dangerous_command(mcp_server):
@@ -179,7 +177,8 @@ def test_screen_action_block_dlp_secret(mcp_server):
     assert "DLP_VIOLATION:SECRET_DETECTED" in result["structuredContent"]["reason_codes"]
 
 
-def test_verify_receipt_valid_json(mcp_server):
+def test_verify_receipt_refuses_unsigned_json():
+    mcp_server = VizierMCPServer()
     receipt_data = {
         "id": "rcpt-12345",
         "decision": "ALLOW",
@@ -193,41 +192,17 @@ def test_verify_receipt_valid_json(mcp_server):
         "params": {
             "name": "vizier_verify_receipt",
             "arguments": {
-                "receipt": json.dumps(receipt_data)
+                "receipt": json.dumps(receipt_data),
+                "expected_request_hash": "a" * 64,
             }
         }
     })
     resp = json.loads(mcp_server.handle_request(req))
     assert resp["id"] == 6
     result = resp["result"]
-    assert result["isError"] is False
-    assert result["structuredContent"]["valid"] is True
-    assert result["structuredContent"]["status"] == "VALID"
-
-
-def test_verify_receipt_expired_jws(mcp_server):
-    header = base64.urlsafe_b64encode(b'{"alg":"ES256","typ":"JWT"}').decode().rstrip("=")
-    # Expired timestamp (1 hour ago)
-    payload_dict = {"iss": "vizier", "decision": "ALLOW", "exp": time.time() - 3600, "jti": "rcpt-jws-expired"}
-    payload = base64.urlsafe_b64encode(json.dumps(payload_dict).encode()).decode().rstrip("=")
-    sig = base64.urlsafe_b64encode(b"dummysignature").decode().rstrip("=")
-    jws_token = f"{header}.{payload}.{sig}"
-
-    req = json.dumps({
-        "jsonrpc": "2.0",
-        "id": 7,
-        "method": "tools/call",
-        "params": {
-            "name": "vizier_verify_receipt",
-            "arguments": {"receipt": jws_token}
-        }
-    })
-    resp = json.loads(mcp_server.handle_request(req))
-    assert resp["id"] == 7
-    result = resp["result"]
     assert result["isError"] is True
-    assert result["structuredContent"]["status"] == "EXPIRED"
     assert result["structuredContent"]["valid"] is False
+    assert result["structuredContent"]["status"] == "SIGNED_RECEIPT_REQUIRED"
 
 
 def test_check_policy_dlp(mcp_server):

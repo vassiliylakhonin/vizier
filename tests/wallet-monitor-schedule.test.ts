@@ -36,7 +36,9 @@ describe('bounded wallet observation schedule', () => {
   it('daily cron still prunes and observes once', async () => {
     const { prepare, pending } = schedule('17 3 * * *', Date.UTC(2026, 10, 16, 3, 17)); await Promise.all(pending);
     expect(mocks.run).toHaveBeenCalledOnce(); expect(mocks.retry).not.toHaveBeenCalled();
-    expect(mocks.prune).toHaveBeenCalledOnce(); expect(mocks.pruneGrants).toHaveBeenCalledOnce(); expect(prepare).toHaveBeenCalledOnce();
+    expect(mocks.prune).toHaveBeenCalledOnce(); expect(mocks.pruneGrants).toHaveBeenCalledOnce();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(prepare).toHaveBeenCalledWith("DELETE FROM quorum_proposals WHERE expires_at_ms <= ?");
   });
   it('only the first retry uses the fallback; later retries return to the public primary', async () => {
     const url = 'https://lb.drpc.org/ogrpc?network=base&dkey=test-key';

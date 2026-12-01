@@ -25,3 +25,24 @@ Follow [the gateway guide](WORKER_DEPLOY_GATEWAY.md): separate OS account or con
 - Approval consumption and cloud execution are not atomic; a lost response needs manual reconciliation.
 - Delegation is single-hop; there is no chained attenuation.
 - Vizier is a decision service. A caller that skips it is not stopped by it.
+
+
+## Signed quorum
+
+Register approvers' public ES256 keys in `VIZIER_QUORUM_APPROVER_KEYS` using
+the same JSON format as `VIZIER_PRINCIPAL_KEYS`. Each independent approver keeps
+their own private key. When distinct owners are required, enrol the owning
+principal as the approver ID.
+
+1. Apply D1 migration `0018_quorum_proposals.sql` before deploying the Worker.
+2. Use the operator credential to create or read a proposal. Have each approver review the exact action and sign their vote with `scripts/mint-grant.mjs quorum-vote`.
+3. Submit the signed vote JSON using the operator credential via the console or `POST /v1/quorum/approve`. The proposal ID and purpose are included in the signature.
+4. Verify the same action and proposer with the approved proposal ID. Concurrent verifications contend for one D1 state transition. The model proxy uses proposals for its own purpose and requires two enrolled approvers.
+
+Recreate outstanding legacy KV proposals and obtain fresh signed votes. Deployments
+without the approver registry fail closed for quorum-dependent actions. Ordinary
+verification continues with its configured authentication and grants.
+
+The operator can reset a tenant circuit breaker by sending the organisation's
+`org_id` with the `session_id` to `POST /v1/circuit-breaker/reset`. Requests
+without `org_id` reset the operator session.

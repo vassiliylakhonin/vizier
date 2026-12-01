@@ -156,6 +156,8 @@ class AsyncVizierClient:
         approver_owner: Optional[str] = None,
         notes: Optional[str] = None,
         timestamp: Optional[str] = None,
+        *,
+        signature: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Asynchronously approve or reject a pending quorum proposal.
@@ -169,6 +171,7 @@ class AsyncVizierClient:
             approver_owner=approver_owner,
             notes=notes,
             timestamp=timestamp,
+            signature=signature,
         )
 
     async def get_quorum_proposal(self, proposal_id: str) -> Dict[str, Any]:
