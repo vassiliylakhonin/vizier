@@ -31,6 +31,7 @@ export interface TransportOptions {
    * the edge so a bad value cannot take the whole Worker down.
    */
   readonly principalKeySource?: string;
+  readonly quorumApproverKeySource?: string;
   readonly signedGrantModeSource?: string;
   /** `VIZIER_REQUIRE_SIGNED_ACCEPTANCE=true`: covenant activation needs a principal-signed acceptance. */
   readonly requireSignedAcceptanceSource?: string;
@@ -62,7 +63,14 @@ const principalKeyCache = new Map<string, PrincipalKeyRegistry>();
 export function resolvePrincipalKeys(
   options: TransportOptions,
 ): PrincipalKeyRegistry {
-  const source = options.principalKeySource;
+  return resolveKeyRegistry(options.principalKeySource);
+}
+
+export function resolveQuorumApproverKeys(options: TransportOptions): PrincipalKeyRegistry {
+  return resolveKeyRegistry(options.quorumApproverKeySource);
+}
+
+function resolveKeyRegistry(source: string | undefined): PrincipalKeyRegistry {
   if (source === undefined || source.trim().length === 0) {
     return EMPTY_PRINCIPAL_KEYS;
   }

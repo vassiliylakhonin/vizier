@@ -1,678 +1,141 @@
-import { describe, expect, it, beforeEach } from "vitest";
-import type { KVNamespace } from "@cloudflare/workers-types";
-import {
-  clearMemoryProposalStore,
-  computeActionHash,
-  consumeQuorumProposal,
-  createQuorumProposal,
-  evaluateQuorum,
-  getQuorumProposal,
-  recordQuorumApproval,
-  verifyAction,
-  type VerificationRequest,
-} from "../src/core/index";
+import { describe, expect, it } from "vitest";
+import { computeActionHash, consumeQuorumProposal, getQuorumProposal, type QuorumProposal } from "../src/core/quorum";
+import { verifyAction } from "../src/core/verify";
 import { handleHttpRequest } from "../src/transport/http";
+import type { TransportOptions } from "../src/transport/shared";
+import type { VerificationRequest } from "../src/core/schemas";
+import { quorumDatabase, quorumSigners } from "./helpers/quorum";
 
-const TEST_API_KEY = "test-api-key-quorum";
+const API_KEY = "test-operator";
+const agent = { id: "agent-1", owner: "engineering" };
+const action = { type: "purchase", target: "supplier.example", parameters: { amount: 4, currency: "USD" } };
+const constraints = { min_approvals: 2, require_distinct_owners: true };
 
-function makeRequest(
-  method: string,
-  path: string,
-  body?: unknown,
-  auth = true,
-): Request {
-  const headers = new Headers();
-  if (auth) {
-    headers.set("Authorization", `Bearer ${TEST_API_KEY}`);
-  }
-  if (body !== undefined) {
-    headers.set("Content-Type", "application/json");
-  }
-  return new Request(`https://test.local${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-}
-
-function makeKvMock(): KVNamespace {
-  const store = new Map<string, string>();
+function request(proposalId?: string): VerificationRequest {
   return {
-    async get(key: string) {
-      return store.get(key) ?? null;
-    },
-    async put(key: string, value: string) {
-      store.set(key, value);
-    },
-    async delete(key: string) {
-      store.delete(key);
-    },
-    store,
-  } as unknown as KVNamespace;
+    agent,
+    principal: { id: "engineering" },
+    action,
+    authority: { allowed_actions: ["purchase"], constraints: { quorum: constraints } },
+    context: { request_id: "test-quorum", timestamp: null, source: "rest", ...(proposalId ? { proposal_id: proposalId } : {}) },
+  };
 }
 
-describe("Multi-Agent Quorum & Dual-Control Gate", () => {
-  beforeEach(() => {
-    clearMemoryProposalStore();
+function call(options: TransportOptions, path: string, payload?: unknown) {
+  return handleHttpRequest(new Request(`https://vizier.example${path}`, {
+    method: payload === undefined ? "GET" : "POST",
+    headers: { Authorization: `Bearer ${API_KEY}`, "Content-Type": "application/json", "A2A-Version": "1.0" },
+    ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+  }), options);
+}
+
+async function setup() {
+  const db = quorumDatabase();
+  const signers = await quorumSigners();
+  const options = { apiKey: API_KEY, db, quorumApproverKeySource: signers.source };
+  async function propose(): Promise<QuorumProposal> {
+    const response = await call(options, "/v1/quorum/propose", { proposer: agent, action, constraints });
+    expect(response.status).toBe(201);
+    return response.json() as Promise<QuorumProposal>;
+  }
+  function submit(proposal: QuorumProposal, approval: unknown) {
+    return call(options, "/v1/quorum/approve", { proposal_id: proposal.proposal_id, approval });
+  }
+  async function approve(proposal: QuorumProposal) {
+    expect((await submit(proposal, await signers.vote(proposal))).status).toBe(200);
+    expect(await (await submit(proposal, await signers.vote(proposal, "reviewer-2"))).json())
+      .toMatchObject({ status: "APPROVED" });
+  }
+  return { db, signers, options, propose, submit, approve };
+}
+
+async function decisions(options: TransportOptions, body: VerificationRequest) {
+  const rest = await call(options, "/v1/verify", body);
+  const mcp = await call(options, "/mcp", {
+    jsonrpc: "2.0", id: "mcp", method: "tools/call",
+    params: { name: "vizier_verify_action", arguments: body },
+  });
+  const a2a = await call(options, "/message/send", {
+    jsonrpc: "2.0", id: "a2a", method: "SendMessage",
+    params: { message: { messageId: "a2a", role: "ROLE_USER", parts: [{ data: body }] } },
+  });
+  const mcpData = await mcp.json() as { result: { structuredContent: unknown } };
+  const a2aData = await a2a.json() as { result: { task: { artifacts: { parts: { data: unknown }[] }[] } } };
+  return [await rest.json(), mcpData.result.structuredContent, a2aData.result.task.artifacts[0]?.parts[0]?.data];
+}
+
+describe("signed, durable quorum", () => {
+  it("hashes actions canonically and includes the reversible flag", async () => {
+    expect(await computeActionHash(action)).toBe(await computeActionHash({
+      ...action, parameters: { currency: "USD", amount: 4 },
+    }));
+    expect(await computeActionHash(action)).not.toBe(await computeActionHash({ ...action, is_reversible: false }));
   });
 
-  describe("Action Hashing & Canonicalization", () => {
-    it("computes identical hash for actions with differently ordered keys", async () => {
-      const action1 = {
-        type: "transfer_funds",
-        target: "bank_api",
-        parameters: { recipient: "alice", amount: 500, currency: "USD" },
-      };
-      const action2 = {
-        type: "transfer_funds",
-        target: "bank_api",
-        parameters: { currency: "USD", amount: 500, recipient: "alice" },
-      };
-      const hash1 = await computeActionHash(action1);
-      const hash2 = await computeActionHash(action2);
-      expect(hash1).toBe(hash2);
-      expect(hash1).toMatch(/^[a-f0-9]{64}$/);
-    });
-
-    it("computes different hashes for actions with different parameter values", async () => {
-      const action1 = {
-        type: "transfer_funds",
-        target: "bank_api",
-        parameters: { recipient: "alice", amount: 500 },
-      };
-      const action2 = {
-        type: "transfer_funds",
-        target: "bank_api",
-        parameters: { recipient: "alice", amount: 501 },
-      };
-      const hash1 = await computeActionHash(action1);
-      const hash2 = await computeActionHash(action2);
-      expect(hash1).not.toBe(hash2);
-    });
+  it("requires a registered vote bound to the exact proposal", async () => {
+    const { signers, propose, submit } = await setup();
+    const proposal = await propose();
+    const other = await propose();
+    const signed = await signers.vote(proposal);
+    const unsigned = { ...signed, signature: undefined };
+    expect((await submit(proposal, unsigned)).status).toBe(400);
+    expect((await submit(other, signed)).status).toBe(400);
+    expect(await (await submit(proposal, signed)).json()).toMatchObject({ status: "PENDING" });
+    expect(await (await submit(proposal, signed)).json()).toMatchObject({ status: "PENDING" });
   });
 
-  describe("Proposal Storage & Approval Lifecycle", () => {
-    const proposer = { id: "agent-alpha", owner: "corp" };
-    const action = {
-      type: "deploy_worker",
-      target: "cloudflare_edge",
-      parameters: { worker_name: "payment-router", environment: "production" },
-    };
+  it("preserves a signed veto through lookup and authorization", async () => {
+    const { signers, options, propose, submit } = await setup();
+    const proposal = await propose();
+    expect(await (await submit(proposal, await signers.vote(proposal, "reviewer-2", "REJECT"))).json())
+      .toMatchObject({ status: "REJECTED" });
+    expect(await (await call(options, "/v1/verify", request(proposal.proposal_id))).json())
+      .toMatchObject({ decision: "BLOCK", reason_codes: expect.arrayContaining(["QUORUM_REJECTED"]) });
+  });
 
-    it("creates proposal in PENDING status and retrieves it", async () => {
-      const proposal = await createQuorumProposal({
-        proposer,
-        action,
-        constraints: { min_approvals: 2 },
-      });
+  it("only admits one concurrent request and preserves the consumed state", async () => {
+    const { db, options, propose, approve, submit, signers } = await setup();
+    const proposal = await propose();
+    await approve(proposal);
+    const results = await Promise.all(Array.from({ length: 5 }, async () =>
+      (await call(options, "/v1/verify", request(proposal.proposal_id))).json() as Promise<{ decision: string }>));
+    expect(results.filter(({ decision }) => decision === "ALLOW")).toHaveLength(1);
+    expect(results.filter(({ decision }) => decision === "BLOCK")).toHaveLength(4);
+    expect(await getQuorumProposal(db, proposal.proposal_id)).toMatchObject({ status: "CONSUMED" });
+    expect((await submit(proposal, await signers.vote(proposal))).status).toBe(409);
+  });
 
-      expect(proposal.proposal_id).toMatch(/^prp_/);
-      expect(proposal.status).toBe("PENDING");
-      expect(proposal.approvals).toHaveLength(0);
+  it("refuses a claim after its verified vote deadline even while the proposal is open", async () => {
+    const { db, propose, approve } = await setup();
+    const proposal = await propose();
+    await approve(proposal);
+    const approved = await getQuorumProposal(db, proposal.proposal_id);
+    expect(approved?.status).toBe("APPROVED");
+    expect(await consumeQuorumProposal(db, approved!, Date.now() - 1)).toBe(false);
+    expect(await getQuorumProposal(db, proposal.proposal_id)).toMatchObject({ status: "APPROVED" });
+  });
 
-      const fetched = await getQuorumProposal(proposal.proposal_id);
-      expect(fetched).not.toBeNull();
-      expect(fetched?.proposal_id).toBe(proposal.proposal_id);
-      expect(fetched?.action_hash).toBe(proposal.action_hash);
-    });
-
-    it("prohibits self-approval by the proposing agent", async () => {
-      const proposal = await createQuorumProposal({
-        proposer,
-        action,
-        constraints: { min_approvals: 2 },
-      });
-
-      await expect(
-        recordQuorumApproval({
-          proposalId: proposal.proposal_id,
-          approval: {
-            approver_id: "agent-alpha", // same as proposer!
-            action_hash: proposal.action_hash,
-            timestamp: new Date().toISOString(),
-            decision: "APPROVE",
-          },
-        }),
-      ).rejects.toThrow(/Self-approval is disallowed/);
-    });
-
-    it("rejects approval if action_hash does not match proposal", async () => {
-      const proposal = await createQuorumProposal({
-        proposer,
-        action,
-        constraints: { min_approvals: 2 },
-      });
-
-      await expect(
-        recordQuorumApproval({
-          proposalId: proposal.proposal_id,
-          approval: {
-            approver_id: "auditor-1",
-            action_hash: "0000000000000000000000000000000000000000000000000000000000000000",
-            timestamp: new Date().toISOString(),
-            decision: "APPROVE",
-          },
-        }),
-      ).rejects.toThrow(/action_hash does not match/);
-    });
-
-    it("enforces allowed_approvers whitelist when configured", async () => {
-      const proposal = await createQuorumProposal({
-        proposer,
-        action,
-        constraints: {
-          min_approvals: 1,
-          allowed_approvers: ["security-auditor-agent", "ciso-agent"],
-        },
-      });
-
-      // Rogue agent tries to approve
-      await expect(
-        recordQuorumApproval({
-          proposalId: proposal.proposal_id,
-          approval: {
-            approver_id: "rogue-agent",
-            action_hash: proposal.action_hash,
-            timestamp: new Date().toISOString(),
-            decision: "APPROVE",
-          },
-        }),
-      ).rejects.toThrow(/not in allowed_approvers set/);
-
-      // Authorized agent approves
-      const updated = await recordQuorumApproval({
-        proposalId: proposal.proposal_id,
-        approval: {
-          approver_id: "security-auditor-agent",
-          action_hash: proposal.action_hash,
-          timestamp: new Date().toISOString(),
-          decision: "APPROVE",
-        },
-      });
-      expect(updated.status).toBe("APPROVED");
-    });
-
-    it("enforces distinct owners when require_distinct_owners is true", async () => {
-      const proposal = await createQuorumProposal({
-        proposer: { id: "agent-alpha", owner: "corp" },
-        action,
-        constraints: {
-          min_approvals: 1,
-          require_distinct_owners: true,
-        },
-      });
-
-      // Approver with same owner fails
-      await expect(
-        recordQuorumApproval({
-          proposalId: proposal.proposal_id,
-          approval: {
-            approver_id: "agent-beta",
-            approver_owner: "corp", // Same owner!
-            action_hash: proposal.action_hash,
-            timestamp: new Date().toISOString(),
-            decision: "APPROVE",
-          },
-        }),
-      ).rejects.toThrow(/distinct owners/);
-
-      // Approver with independent owner succeeds
-      const approved = await recordQuorumApproval({
-        proposalId: proposal.proposal_id,
-        approval: {
-          approver_id: "auditor-external",
-          approver_owner: "external-audit-firm",
-          action_hash: proposal.action_hash,
-          timestamp: new Date().toISOString(),
-          decision: "APPROVE",
-        },
-      });
-      expect(approved.status).toBe("APPROVED");
-    });
-
-    it("transitions to APPROVED when min_approvals reached and REJECTED on explicit veto", async () => {
-      const proposal = await createQuorumProposal({
-        proposer,
-        action,
-        constraints: { min_approvals: 2 },
-      });
-
-      // 1st approval
-      const afterFirst = await recordQuorumApproval({
-        proposalId: proposal.proposal_id,
-        approval: {
-          approver_id: "auditor-1",
-          action_hash: proposal.action_hash,
-          timestamp: new Date().toISOString(),
-          decision: "APPROVE",
-        },
-      });
-      expect(afterFirst.status).toBe("PENDING");
-      expect(afterFirst.approvals).toHaveLength(1);
-
-      // 2nd approval -> threshold met!
-      const afterSecond = await recordQuorumApproval({
-        proposalId: proposal.proposal_id,
-        approval: {
-          approver_id: "auditor-2",
-          action_hash: proposal.action_hash,
-          timestamp: new Date().toISOString(),
-          decision: "APPROVE",
-        },
-      });
-      expect(afterSecond.status).toBe("APPROVED");
-      expect(afterSecond.approvals).toHaveLength(2);
-    });
-
-    it("vetoes immediately when an approver casts REJECT", async () => {
-      const proposal = await createQuorumProposal({
-        proposer,
-        action,
-        constraints: { min_approvals: 2 },
-      });
-
-      const rejected = await recordQuorumApproval({
-        proposalId: proposal.proposal_id,
-        approval: {
-          approver_id: "security-auditor",
-          action_hash: proposal.action_hash,
-          timestamp: new Date().toISOString(),
-          decision: "REJECT",
-          notes: "Detected suspicious payload syntax",
-        },
-      });
-      expect(rejected.status).toBe("REJECTED");
-    });
-
-    it("transitions to CONSUMED via consumeQuorumProposal and rejects re-use with PROPOSAL_ALREADY_CONSUMED", async () => {
-      const proposal = await createQuorumProposal({
-        proposer,
-        action,
-        constraints: { min_approvals: 1 },
-      });
-
-      await recordQuorumApproval({
-        proposalId: proposal.proposal_id,
-        approval: {
-          approver_id: "auditor-1",
-          action_hash: proposal.action_hash,
-          timestamp: new Date().toISOString(),
-          decision: "APPROVE",
-        },
-      });
-
-      const verificationReq: VerificationRequest = {
-        agent: { id: "agent-caller", owner: "corp" },
-        principal: { id: "corp" },
-        action,
-        authority: {
-          allowed_actions: [action.type],
-          constraints: { quorum: { min_approvals: 1 } },
-        },
-        context: {
-          request_id: "req-consume-test",
-          timestamp: new Date().toISOString(),
-          source: "rest",
-          proposal_id: proposal.proposal_id,
-        },
-      };
-
-      // First evaluation before consumption -> satisfied!
-      const evalBefore = await evaluateQuorum(verificationReq);
-      expect(evalBefore.satisfied).toBe(true);
-
-      // Consume the proposal
-      const consumed = await consumeQuorumProposal(proposal.proposal_id);
-      expect(consumed).toBe(true);
-
-      const stored = await getQuorumProposal(proposal.proposal_id);
-      expect(stored?.status).toBe("CONSUMED");
-
-      // Second evaluation after consumption -> rejected with PROPOSAL_ALREADY_CONSUMED!
-      const evalAfter = await evaluateQuorum(verificationReq);
-      expect(evalAfter.satisfied).toBe(false);
-      expect(evalAfter.reasonCode).toBe("PROPOSAL_ALREADY_CONSUMED");
-    });
-
-    it("prevents state resurrection: recordQuorumApproval throws on CONSUMED proposals", async () => {
-      const action = { type: "high_risk_ops", target: "db", parameters: {} };
-      const proposal = await createQuorumProposal({
-        proposer: { id: "agent-1" },
-        action,
-        constraints: { min_approvals: 1 },
-      });
-
-      await recordQuorumApproval({
-        proposalId: proposal.proposal_id,
-        approval: {
-          approver_id: "approver-1",
-          action_hash: proposal.action_hash,
-          timestamp: new Date().toISOString(),
-          decision: "APPROVE",
-        },
-      });
-
-      // Consume proposal
-      const consumed = await consumeQuorumProposal(proposal.proposal_id);
-      expect(consumed).toBe(true);
-
-      // Attempt to resurrect by recording another approval
-      await expect(
-        recordQuorumApproval({
-          proposalId: proposal.proposal_id,
-          approval: {
-            approver_id: "approver-2",
-            action_hash: proposal.action_hash,
-            timestamp: new Date().toISOString(),
-            decision: "APPROVE",
-          },
-        }),
-      ).rejects.toThrow(/already been consumed/);
-    });
-
-    it("refuses to consume proposals that are not APPROVED or have mismatched action_hash", async () => {
-      const action = { type: "sensitive_op", target: "server", parameters: {} };
-      const proposal = await createQuorumProposal({
-        proposer: { id: "agent-proposer" },
-        action,
-        constraints: { min_approvals: 1 },
-      });
-
-      // Status is PENDING -> consume should fail
-      const consumePending = await consumeQuorumProposal(proposal.proposal_id);
-      expect(consumePending).toBe(false);
-
-      // Approve it
-      await recordQuorumApproval({
-        proposalId: proposal.proposal_id,
-        approval: {
-          approver_id: "approver-peer",
-          action_hash: proposal.action_hash,
-          timestamp: new Date().toISOString(),
-          decision: "APPROVE",
-        },
-      });
-
-      // Status is APPROVED, but test with mismatched action_hash
-      const consumeMismatch = await consumeQuorumProposal(
-        proposal.proposal_id,
-        undefined,
-        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      );
-      expect(consumeMismatch).toBe(false);
-
-      // Successfully consume with correct action_hash
-      const consumeCorrect = await consumeQuorumProposal(
-        proposal.proposal_id,
-        undefined,
-        proposal.action_hash,
-      );
-      expect(consumeCorrect).toBe(true);
-
-      // Consuming again fails
-      const consumeAgain = await consumeQuorumProposal(proposal.proposal_id);
-      expect(consumeAgain).toBe(false);
+  it("blocks when the request attempts to use approvals outside the durable store", async () => {
+    expect(await verifyAction(request(), { trustedAuthority: true })).toMatchObject({
+      decision: "BLOCK", reason_codes: expect.arrayContaining(["QUORUM_NOT_MET"]),
     });
   });
 
-  describe("Core Kernel Quorum Policy Evaluation", () => {
-    const sampleAction = {
-      type: "transfer_funds",
-      target: "bank_gateway",
-      parameters: { recipient: "supplier_123", amount: 10000 },
-      is_reversible: true,
-    };
-
-    it("passes immediately when quorum is not configured", async () => {
-      const req: VerificationRequest = {
-        agent: { id: "agent-1", owner: "corp" },
-        principal: { id: "corp" },
-        action: sampleAction,
-        authority: {
-          allowed_actions: ["transfer_funds"],
-          constraints: {
-            allowed_sensitive_actions: ["transfer_funds"],
-          },
-        },
-        context: {
-          request_id: "req-1",
-          timestamp: new Date().toISOString(),
-          source: "rest",
-        },
-      };
-      const res = await verifyAction(req);
-      expect(res.decision).toBe("ALLOW");
-    });
-
-    it("blocks with QUORUM_NOT_MET when quorum is required but no proposal/approvals provided", async () => {
-      const req: VerificationRequest = {
-        agent: { id: "agent-1", owner: "corp" },
-        principal: { id: "corp" },
-        action: sampleAction,
-        authority: {
-          allowed_actions: ["transfer_funds"],
-          constraints: {
-            allowed_sensitive_actions: ["transfer_funds"],
-            quorum: { min_approvals: 2 },
-          },
-        },
-        context: {
-          request_id: "req-1",
-          timestamp: new Date().toISOString(),
-          source: "rest",
-        },
-      };
-      const res = await verifyAction(req);
-      expect(res.decision).toBe("BLOCK");
-      expect(res.reason_codes).toContain("QUORUM_NOT_MET");
-    });
-
-    it("evaluates stateless inline approvals in context.approvals", async () => {
-      const actionHash = await computeActionHash(sampleAction);
-
-      // Request with 2 valid inline approvals
-      const req: VerificationRequest = {
-        agent: { id: "agent-1", owner: "corp" },
-        principal: { id: "corp" },
-        action: sampleAction,
-        authority: {
-          allowed_actions: ["transfer_funds"],
-          constraints: {
-            allowed_sensitive_actions: ["transfer_funds"],
-            quorum: { min_approvals: 2 },
-          },
-        },
-        context: {
-          request_id: "req-1",
-          timestamp: new Date().toISOString(),
-          source: "rest",
-          approvals: [
-            {
-              approver_id: "auditor-agent-alpha",
-              action_hash: actionHash,
-              timestamp: new Date().toISOString(),
-              decision: "APPROVE",
-            },
-            {
-              approver_id: "auditor-agent-beta",
-              action_hash: actionHash,
-              timestamp: new Date().toISOString(),
-              decision: "APPROVE",
-            },
-          ],
-        },
-      };
-
-      const res = await verifyAction(req);
-      expect(res.decision).toBe("ALLOW");
-      const quorumRule = res.policy_results.find(
-        (p) => p.rule_id === "governance.quorum",
-      );
-      expect(quorumRule?.result).toBe("PASS");
-      expect(quorumRule?.details).toMatchObject({
-        required_approvals: 2,
-        current_approvals: 2,
-        approvers: ["auditor-agent-alpha", "auditor-agent-beta"],
-      });
-    });
-
-    it("blocks inline approvals if proposing agent attempted self-approval", async () => {
-      const actionHash = await computeActionHash(sampleAction);
-      const req: VerificationRequest = {
-        agent: { id: "agent-1", owner: "corp" },
-        principal: { id: "corp" },
-        action: sampleAction,
-        authority: {
-          allowed_actions: ["transfer_funds"],
-          constraints: {
-            allowed_sensitive_actions: ["transfer_funds"],
-            quorum: { min_approvals: 2 },
-          },
-        },
-        context: {
-          request_id: "req-1",
-          timestamp: new Date().toISOString(),
-          source: "rest",
-          approvals: [
-            {
-              approver_id: "agent-1", // Self-approval!
-              action_hash: actionHash,
-              timestamp: new Date().toISOString(),
-              decision: "APPROVE",
-            },
-            {
-              approver_id: "auditor-2",
-              action_hash: actionHash,
-              timestamp: new Date().toISOString(),
-              decision: "APPROVE",
-            },
-          ],
-        },
-      };
-
-      const res = await verifyAction(req);
-      expect(res.decision).toBe("BLOCK");
-      expect(res.reason_codes).toContain("SELF_APPROVAL_DISALLOWED");
+  it("checks DLP on REST, MCP and A2A with the same sanitized fixture", async () => {
+    const body = request();
+    body.authority = { allowed_actions: ["purchase"], constraints: {} };
+    body.action = { ...action, parameters: { test_fixture: "-----BEGIN PRIVATE KEY-----" } };
+    const results = await decisions({ apiKey: API_KEY }, body);
+    for (const result of results) expect(result).toMatchObject({
+      decision: "BLOCK", policy_results: expect.arrayContaining([expect.objectContaining({ rule_id: "security.dlp" })]),
     });
   });
 
-  describe("HTTP Transport Endpoints", () => {
-    const sampleAction = {
-      type: "modify_permissions",
-      target: "iam_service",
-      parameters: { role: "admin", grant_to: "devops-agent" },
-      is_reversible: true,
-    };
-
-    it("handles full quorum workflow over HTTP with KV: propose -> approve -> verify", async () => {
-      const kv = makeKvMock();
-      const options = {
-        apiKey: TEST_API_KEY,
-        circuitBreakerKv: kv,
-      };
-
-      // 1. Propose quorum
-      const proposeReq = makeRequest("POST", "/v1/quorum/propose", {
-        proposer: { id: "initiating-agent", owner: "corp" },
-        action: sampleAction,
-        constraints: { min_approvals: 1 },
-      });
-      const proposeRes = await handleHttpRequest(proposeReq, options);
-      expect(proposeRes.status).toBe(201);
-      const proposal = (await proposeRes.json()) as { proposal_id: string; status: string; action_hash: string };
-      expect(proposal.proposal_id).toMatch(/^prp_/);
-      expect(proposal.status).toBe("PENDING");
-
-      // 2. Before approval, verifyAction blocks
-      const verifyBeforeReq = makeRequest("POST", "/v1/verify", {
-        agent: { id: "initiating-agent", owner: "corp" },
-        principal: { id: "corp" },
-        action: sampleAction,
-        authority: {
-          allowed_actions: ["modify_permissions"],
-          constraints: {
-            allowed_sensitive_actions: ["modify_permissions"],
-            quorum: { min_approvals: 1 },
-          },
-        },
-        context: {
-          request_id: "req-kv-1",
-          proposal_id: proposal.proposal_id,
-          timestamp: new Date().toISOString(),
-          source: "rest",
-        },
-      });
-      const verifyBeforeRes = await handleHttpRequest(verifyBeforeReq, options);
-      const verifyBeforeJson = (await verifyBeforeRes.json()) as { decision: string; reason_codes: string[] };
-      expect(verifyBeforeJson.decision).toBe("BLOCK");
-      expect(verifyBeforeJson.reason_codes).toContain("QUORUM_NOT_MET");
-
-      // 3. Auditor approves proposal
-      const approveReq = makeRequest("POST", "/v1/quorum/approve", {
-        proposal_id: proposal.proposal_id,
-        approval: {
-          approver_id: "security-auditor-99",
-          action_hash: proposal.action_hash,
-          timestamp: new Date().toISOString(),
-          decision: "APPROVE",
-          notes: "Approved after security posture check",
-        },
-      });
-      const approveRes = await handleHttpRequest(approveReq, options);
-      expect(approveRes.status).toBe(200);
-      const approveJson = (await approveRes.json()) as { status: string };
-      expect(approveJson.status).toBe("APPROVED");
-
-      // 4. Query proposal status via GET
-      const getReq = makeRequest("GET", `/v1/quorum/proposals/${proposal.proposal_id}`);
-      const getRes = await handleHttpRequest(getReq, options);
-      expect(getRes.status).toBe(200);
-      const getJson = (await getRes.json()) as { status: string; approvals: unknown[] };
-      expect(getJson.status).toBe("APPROVED");
-      expect(getJson.approvals).toHaveLength(1);
-
-      // 5. Verify action again -> passes now!
-      const verifyAfterReq = makeRequest("POST", "/v1/verify", {
-        agent: { id: "initiating-agent", owner: "corp" },
-        principal: { id: "corp" },
-        action: sampleAction,
-        authority: {
-          allowed_actions: ["modify_permissions"],
-          constraints: {
-            allowed_sensitive_actions: ["modify_permissions"],
-            quorum: { min_approvals: 1 },
-          },
-        },
-        context: {
-          request_id: "req-kv-2",
-          proposal_id: proposal.proposal_id,
-          timestamp: new Date().toISOString(),
-          source: "rest",
-        },
-      });
-      const verifyAfterRes = await handleHttpRequest(verifyAfterReq, options);
-      const verifyAfterJson = (await verifyAfterRes.json()) as { decision: string; reason_codes: string[]; receipt: { id: string } };
-      expect(verifyAfterJson.decision).toBe("ALLOW");
-      expect(verifyAfterJson.reason_codes).toHaveLength(0);
-      expect(verifyAfterJson.receipt.id).toMatch(/^vrf_/);
-    });
-
-    it("returns 404 for unknown proposal ID", async () => {
-      const getReq = makeRequest("GET", "/v1/quorum/proposals/prp_unknown-12345");
-      const getRes = await handleHttpRequest(getReq, {
-        apiKey: TEST_API_KEY,
-        circuitBreakerKv: makeKvMock(),
-      });
-      expect(getRes.status).toBe(404);
-    });
-
-    it("returns 405 for invalid HTTP method", async () => {
-      const wrongMethodReq = makeRequest("DELETE", "/v1/quorum/propose");
-      const wrongMethodRes = await handleHttpRequest(wrongMethodReq, {
-        apiKey: TEST_API_KEY,
-      });
-      expect(wrongMethodRes.status).toBe(405);
-      expect(wrongMethodRes.headers.get("Allow")).toBe("POST");
-    });
+  it("returns a normal evaluation when quorum was not requested", async () => {
+    const body = request();
+    body.authority = { allowed_actions: ["purchase"], constraints: {} };
+    for (const result of await decisions({ apiKey: API_KEY }, body)) {
+      expect(result).toMatchObject({ decision: "ALLOW" });
+    }
   });
 });

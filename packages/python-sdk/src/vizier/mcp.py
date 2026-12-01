@@ -11,28 +11,27 @@ Exposes:
 
 from __future__ import annotations
 import argparse
-import base64
-import datetime
+from dataclasses import asdict
 import json
 import os
 import re
 import sys
 import time
+from uuid import uuid4
 from typing import Any, Dict, List, Optional, TextIO, Union
 
-from .canonical import canonicalize, sha256_canonical_json
+from .canonical import sha256_canonical_json
 from .circuit_breaker import CircuitBreaker, CircuitStatus
 from .client import VizierClient, VizierError
+from .receipt_jws import ReceiptCryptoUnavailable, verified_receipt_payload
 from .models import (
     Action,
     Agent,
     Authority,
     AuthorityConstraints,
     Context,
-    Decision,
     Principal,
     VerificationRequest,
-    VerificationResponse,
 )
 
 # This stdio adapter implements the initialize-based session lifecycle only.
@@ -40,7 +39,8 @@ from .models import (
 MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 DEFAULT_PROTOCOL_VERSION = "2025-11-25"
 SERVER_NAME = "vizier-guard"
-SERVER_VERSION = "0.3.4"
+SERVER_VERSION = "0.3.5"
+RECEIPT_FRESHNESS_SECONDS = 300
 
 # DLP pattern detectors (Standard library regex)
 DLP_PATTERNS = {
@@ -62,9 +62,9 @@ TOOLS_METADATA = [
     {
         "name": "vizier_screen_action",
         "description": (
-            "Screen and authorize a proposed AI agent action before execution. "
+            "Screen a proposed AI agent action before execution. "
             "Evaluates deterministic policy constraints, DLP leakage, loop prevention, and returns "
-            "an ALLOW / REVIEW / BLOCK decision with an auditable cryptographic receipt."
+            "an ALLOW / REVIEW / BLOCK decision. Remote authorization requires a signed receipt."
         ),
         "inputSchema": {
             "type": "object",
@@ -110,23 +110,32 @@ TOOLS_METADATA = [
     {
         "name": "vizier_verify_receipt",
         "description": (
-            "Verify a cryptographic receipt or audit proof issued by Vizier. "
-            "Validates token structure, expiration, and exact request/action hash binding."
+            "Verify an ES256 receipt from the configured Vizier service. "
+            "Requires a trusted, fresh receipt bound to the expected request."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "receipt": {
                     "type": "string",
-                    "description": "The receipt token string (JWS compact or receipt JSON) issued by Vizier.",
+                    "description": "The compact receipt_jws returned by Vizier REST verification.",
+                },
+                "expected_request_hash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "SHA-256 of the independently prepared canonical REST request.",
+                },
+                "expected_request": {
+                    "type": "object",
+                    "description": "Exact normalized REST request. Can replace expected_request_hash.",
                 },
                 "expected_action_type": {
                     "type": "string",
-                    "description": "Optional expected action type to verify against the receipt.",
+                    "description": "Optional action type to check when expected_request is supplied.",
                 },
                 "expected_target": {
                     "type": "string",
-                    "description": "Optional expected target URI to verify against the receipt.",
+                    "description": "Optional target URI to check when expected_request is supplied.",
                 },
             },
             "required": ["receipt"],
@@ -184,6 +193,7 @@ class VizierMCPServer:
         self.client: Optional[VizierClient] = None
         if not self.offline and self.api_key:
             self.client = VizierClient(base_url=self.base_url, api_key=self.api_key)
+        self.receipt_key_client = VizierClient(base_url=self.base_url)
         self.circuit_breaker = circuit_breaker or CircuitBreaker(
             max_repeated_calls=4,
             time_window_seconds=30.0,
@@ -284,38 +294,37 @@ class VizierMCPServer:
                         allowed_actions=[action_type],
                         constraints=AuthorityConstraints(allowed_targets=[target]),
                     ),
-                    context=Context(source="mcp", request_id=f"mcp-{int(time.time() * 1000)}"),
+                    context=Context(source="mcp", request_id=f"mcp-{uuid4()}"),
                 )
-                resp = self.client.verify(verification_req, verify_receipt_hash=False)
+                resp = self.client.verify(verification_req, require_receipt_jws=True)
+                if not resp.receipt or resp.decision != resp.receipt.decision:
+                    return {
+                        "decision": "BLOCK",
+                        "reason_codes": ["RECEIPT_DECISION_MISMATCH"],
+                        "evaluated_by": "remote_kernel",
+                    }
                 return {
-                    "decision": resp.decision.value,
-                    "reason_codes": resp.reason_codes,
-                    "receipt": resp.receipt.to_dict() if resp.receipt else None,
+                    "decision": resp.receipt.decision,
+                    "reason_codes": resp.receipt.reason_codes,
+                    "receipt": {key: value for key, value in asdict(resp.receipt).items() if value is not None},
                     "evaluated_by": "remote_kernel",
-                    "receipt_id": resp.receipt.id if resp.receipt else None,
+                    "receipt_id": resp.receipt.id,
+                    "receipt_jws": resp.receipt_jws,
                 }
             except Exception:
-                # Fallback to local policy if remote is unreachable
-                pass
+                return {
+                    "decision": "BLOCK",
+                    "reason_codes": ["REMOTE_VERIFICATION_FAILED"],
+                    "message": "Vizier could not complete remote authorization.",
+                    "evaluated_by": "remote_kernel",
+                }
 
-        # 5. Local deterministic pass
-        action_hash = sha256_canonical_json({"action_type": action_type, "target": target, "parameters": params})
-        receipt_id = f"rcpt-local-{action_hash[:16]}"
-        timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
         return {
-            "decision": "ALLOW",
-            "reason_codes": ["LOCAL_POLICY_ALLOW"],
-            "message": "Action cleared by Vizier deterministic guardrails (DLP clean, loop-free, valid target).",
+            "decision": "REVIEW",
+            "reason_codes": ["LOCAL_SCREEN_ONLY"],
+            "message": "Local checks passed. Remote authorization is required to proceed.",
             "evaluated_by": "local_kernel",
-            "receipt": {
-                "id": receipt_id,
-                "decision": "ALLOW",
-                "action_hash": action_hash,
-                "timestamp": timestamp,
-                "issuer": "vizier-guard-local/0.3.1",
-                "valid": True,
-            },
-            "receipt_id": receipt_id,
+            "receipt": None,
         }
 
     def verify_receipt(
@@ -323,56 +332,61 @@ class VizierMCPServer:
         receipt: str,
         expected_action_type: Optional[str] = None,
         expected_target: Optional[str] = None,
+        *,
+        expected_request_hash: Optional[str] = None,
+        expected_request: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        # Handle JWS compact token format (header.payload.signature)
-        parts = receipt.strip().split(".")
-        if len(parts) == 3:
+        if expected_request is not None:
             try:
-                padded_payload = parts[1] + "=" * ((4 - len(parts[1]) % 4) % 4)
-                decoded_bytes = base64.urlsafe_b64decode(padded_payload.encode("ascii"))
-                payload = json.loads(decoded_bytes.decode("utf-8"))
+                action = expected_request["action"]
+                if not isinstance(action, dict) or (
+                    expected_action_type is not None and action.get("type") != expected_action_type
+                ) or (expected_target is not None and action.get("target") != expected_target):
+                    return {"valid": False, "status": "REQUEST_MISMATCH"}
+                computed_hash = sha256_canonical_json(expected_request)
+            except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+                return {"valid": False, "status": "INVALID_EXPECTED_REQUEST"}
+            if expected_request_hash is not None and expected_request_hash != computed_hash:
+                return {"valid": False, "status": "REQUEST_MISMATCH"}
+            expected_request_hash = computed_hash
+        elif expected_action_type is not None or expected_target is not None:
+            return {"valid": False, "status": "EXPECTED_REQUEST_REQUIRED"}
 
-                exp = payload.get("exp")
-                now = time.time()
-                is_expired = bool(exp and now > exp)
-
-                return {
-                    "valid": not is_expired,
-                    "token_type": "JWS",
-                    "issuer": payload.get("iss", "vizier"),
-                    "receipt_id": payload.get("jti") or payload.get("id"),
-                    "decision": payload.get("decision", "ALLOW"),
-                    "expired": is_expired,
-                    "expires_at": exp,
-                    "action_hash": payload.get("action_hash") or payload.get("request_hash"),
-                    "status": "EXPIRED" if is_expired else "VALID",
-                }
-            except Exception as e:
-                return {
-                    "valid": False,
-                    "error": f"Invalid JWS token encoding: {str(e)}",
-                    "status": "MALFORMED_TOKEN",
-                }
-
-        # Handle JSON string receipt
+        if not isinstance(expected_request_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_request_hash):
+            return {"valid": False, "status": "EXPECTED_REQUEST_REQUIRED"}
+        if self.offline:
+            return {"valid": False, "status": "VERIFICATION_UNAVAILABLE"}
+        if len(receipt) > 65536 or not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}", receipt):
+            return {"valid": False, "status": "SIGNED_RECEIPT_REQUIRED"}
         try:
-            receipt_obj = json.loads(receipt)
-            if isinstance(receipt_obj, dict):
-                return {
-                    "valid": receipt_obj.get("valid", True),
-                    "receipt_id": receipt_obj.get("id"),
-                    "decision": receipt_obj.get("decision", "ALLOW"),
-                    "action_hash": receipt_obj.get("action_hash") or receipt_obj.get("request_hash"),
-                    "issuer": receipt_obj.get("issuer", "vizier"),
-                    "status": "VALID",
-                }
-        except Exception:
-            pass
-
+            payload = verified_receipt_payload(receipt, self.receipt_key_client._fetch_jwks())
+        except (VizierError, ReceiptCryptoUnavailable):
+            return {"valid": False, "status": "VERIFICATION_UNAVAILABLE"}
+        if payload is None:
+            return {"valid": False, "status": "INVALID_SIGNATURE"}
+        issued = payload.get("iat")
+        expires = payload.get("exp")
+        now = time.time()
+        if (
+            type(issued) is not int
+            or issued > now + 30
+            or now >= issued + RECEIPT_FRESHNESS_SECONDS
+            or ("exp" in payload and (type(expires) is not int or now >= expires or expires <= issued))
+        ):
+            return {"valid": False, "status": "STALE_RECEIPT"}
+        signed = payload["receipt"]
+        if signed.get("request_hash") != expected_request_hash:
+            return {"valid": False, "status": "REQUEST_MISMATCH"}
+        if signed.get("decision") not in ("ALLOW", "BLOCK", "REVIEW") or not isinstance(signed.get("id"), str):
+            return {"valid": False, "status": "INVALID_RECEIPT"}
         return {
-            "valid": False,
-            "error": "Unrecognized receipt format. Expected compact JWS token or JSON receipt object.",
-            "status": "INVALID_RECEIPT_FORMAT",
+            "valid": True,
+            "status": "VALID",
+            "token_type": "JWS",
+            "issuer": payload["iss"],
+            "receipt_id": signed["id"],
+            "decision": signed["decision"],
+            "request_hash": signed["request_hash"],
         }
 
     def check_policy(self, category: str, content: Any) -> Dict[str, Any]:
@@ -466,7 +480,8 @@ class VizierMCPServer:
                 "instructions": (
                     "Vizier is a deterministic authorization kernel. "
                     "Call 'vizier_screen_action' before high-stakes operations (e.g. bash commands, file modifications, external writes, payments) "
-                    "to obtain cryptographic ALLOW/BLOCK receipts. Call 'vizier_verify_receipt' to validate proof of compliance. "
+                    "for screening. Use connected mode with signed receipts for authorization. "
+                    "Call 'vizier_verify_receipt' with the expected request or its digest to verify a signed receipt. "
                     "Call 'vizier_check_policy' to screen parameters or text for DLP secrets and sanctions."
                 ),
             }
@@ -535,6 +550,8 @@ class VizierMCPServer:
                     receipt=str(receipt),
                     expected_action_type=tool_args.get("expected_action_type"),
                     expected_target=tool_args.get("expected_target"),
+                    expected_request_hash=tool_args.get("expected_request_hash"),
+                    expected_request=tool_args.get("expected_request"),
                 )
                 text_summary = (
                     f"Receipt Status: {outcome.get('status')}. "

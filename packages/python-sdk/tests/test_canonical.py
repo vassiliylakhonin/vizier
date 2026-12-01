@@ -29,3 +29,21 @@ def test_hash_consistency():
     h = sha256_canonical_json(obj)
     assert len(h) == 64
     assert h == sha256_canonical_json({"amount": 100, "action": "purchase"})
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    (1e-7, "1e-7"),
+    (1e-6, "0.000001"),
+    (1e20, "100000000000000000000"),
+    (1e21, "1e+21"),
+    (-0.0, "0"),
+    ({"\ue000": 1, "😀": 2}, '{"😀":2,"\ue000":1}'),
+    ("\ud800", '"\\ud800"'),
+])
+def test_ecmascript_boundaries(value, expected):
+    assert canonicalize(value) == expected
+
+
+def test_refuses_integer_rounding_in_a_request_hash():
+    with pytest.raises(ValueError):
+        canonicalize(2**53 + 1)

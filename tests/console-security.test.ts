@@ -27,7 +27,7 @@ describe("security console hardening", () => {
 
   it("wires the formerly-inline controls by id", () => {
     for (const id of ["saveKeyBtn", "screenEntityBtn", "dlpScanBtn", "lookupProposalBtn",
-      "voteApproveBtn", "voteRejectBtn", "createKeyBtn", "refreshKeysBtn"]) {
+      "submitVoteBtn", "createKeyBtn", "refreshKeysBtn"]) {
       expect(html).toContain(`id="${id}"`);
       expect(html).toContain(`getElementById("${id}").addEventListener`);
     }

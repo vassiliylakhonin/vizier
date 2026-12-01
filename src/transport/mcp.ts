@@ -6,14 +6,12 @@ import { z } from "zod";
 import { firstMcpCheck, grantReadiness, grantInstructions } from "./onboarding";
 
 import { verificationRequestSchema, verificationResponseSchema } from "../core/index";
-import { verifyWithGrantLifecycle } from "./grant-lifecycle";
+import { verifyTransportAction } from "./verification";
 import {
   jsonResponse,
   readLimitedJson,
   type TransportOptions,
   TransportRequestError,
-  resolvePrincipalKeys,
-  resolveSignedGrantMode,
 } from "./shared";
 import { authorizeEnforcement } from "./auth";
 import { SERVICE_VERSION } from "../version";
@@ -338,16 +336,7 @@ async function runVerifyTool(
     ...parsed.data,
     context: { ...parsed.data.context, source: "mcp" as const },
   };
-  const result = await verifyWithGrantLifecycle(
-    normalizedRequest,
-    {
-      trustedAuthority: authorization === "authenticated",
-      principalKeys: resolvePrincipalKeys(options),
-      signedGrantMode: resolveSignedGrantMode(options),
-    },
-    options,
-    { enforce: authorization === "authenticated" },
-  );
+  const result = await verifyTransportAction(normalizedRequest, options, { enforce: authorization === "authenticated" });
   if (authorization === "evaluation") assertEvaluationCannotAllow(result.decision);
   console.log(
     JSON.stringify({

@@ -3,6 +3,7 @@ import { handleScheduled } from "./scheduled";
 
 interface ExtendedEnv extends Env {
   readonly VIZIER_PRINCIPAL_KEYS?: string;
+  readonly VIZIER_QUORUM_APPROVER_KEYS?: string;
   readonly VIZIER_SIGNED_GRANT_MODE?: string;
   readonly VIZIER_REVOKED_GRANTS?: string;
   readonly VIZIER_BUDGET_IDEMPOTENCY?: string;
@@ -26,6 +27,7 @@ export default {
       agentCardSigningKey: env.AGENT_CARD_SIGNING_KEY,
       receiptSigningKey: env.RECEIPT_SIGNING_KEY,
       principalKeySource: env.VIZIER_PRINCIPAL_KEYS,
+      quorumApproverKeySource: env.VIZIER_QUORUM_APPROVER_KEYS,
       signedGrantModeSource: env.VIZIER_SIGNED_GRANT_MODE,
       revokedGrantSource: env.VIZIER_REVOKED_GRANTS,
       budgetIdempotencySource: env.VIZIER_BUDGET_IDEMPOTENCY,

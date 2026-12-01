@@ -13,16 +13,14 @@ Vizier is a deterministic policy kernel that evaluates proposed AI agent actions
 ## Installation
 
 ```bash
-pip install vizier-guard==0.3.4
+pip install vizier-guard==0.3.5
 ```
 
 Zero external dependencies required out of the box (uses Python standard library).
 
-**Receipt verification:** PyPI has `0.3.4`, which matches this checkout.
-Receipt-JWS verification needs the optional `receipts` extra described below:
-`pip install 'vizier-guard[receipts]==0.3.4'` (`cryptography`). Without the extra
-a signed response fails closed (`RECEIPT_VERIFICATION_UNAVAILABLE`); unsigned
-responses work without it.
+**Receipt verification** requires the optional `receipts` extra.
+Install it with `pip install 'vizier-guard[receipts]==0.3.5'`. A signed response
+fails closed when the verifier is unavailable.
 
 ---
 
@@ -30,8 +28,8 @@ responses work without it.
 
 `vizier-guard` includes a first-class MCP server that equips **Claude Desktop**, **Cursor**, **Zed**, and **Windsurf** with deterministic authorization and audit tools. The configurations below are examples and have **not been tested** on each of these clients; only the stdio MCP server itself is covered by this package's tests:
 
-- `vizier_screen_action`: Screens proposed tool calls, shell executions, or writes before execution; returns ALLOW / BLOCK / REVIEW decisions with a receipt. Receipts from `/v1/verify` are unsigned unless the service is configured with a receipt signing key and the request opts in (`X-Vizier-Receipt: jws`).
-- `vizier_verify_receipt`: Validates cryptographic JWS receipts and action hash bindings.
+- `vizier_screen_action` returns a signed, request-bound decision in connected mode. Remote failures return `BLOCK`. A clean local check returns `REVIEW` and grants no execution authority.
+- `vizier_verify_receipt` verifies an ES256 REST `receipt_jws` using the configured service's public keys. Pass the exact normalized REST request as `expected_request` or its independently computed SHA-256 as `expected_request_hash`. The tool accepts receipts within five minutes of issuance. Check the signed decision and enforce operation idempotency separately.
 - `vizier_check_policy`: Scans inputs/parameters for leaked API keys (DLP), sanctions matches, or loop storms.
 
 ### Claude Desktop Configuration (`claude_desktop_config.json`, untested)
@@ -43,7 +41,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS)
   "mcpServers": {
     "vizier": {
       "command": "uvx",
-      "args": ["vizier-guard", "mcp"],
+      "args": ["--from", "vizier-guard[receipts]", "vizier-guard", "mcp"],
       "env": {
         "VIZIER_BASE_URL": "https://vizier.agendamcp.dpdns.org",
         "VIZIER_API_KEY": "your-vizier-api-key"
@@ -97,7 +95,7 @@ Start with the [local TypeScript + Python walkthrough](../../docs/FIRST_BLOCK.md
 It needs no production credential, runs a real local Worker, and checks that an
 unsigned request hash or a signed receipt cannot be tampered with undetected.
 It never calls a protected tool. The published-client path runs signed-receipt
-verification against PyPI `0.3.4`, the same as the source path.
+verification against the previous PyPI release `0.3.4` and the current source path.
 
 ### Before connecting a real tool
 
@@ -404,64 +402,31 @@ if not scan_result["clean"]:
 
 ---
 
-## 👥 Multi-Agent Quorum & Dual-Control Gate (4-Eyes Principle)
+## Quorum approval
 
-Critical AI agent actions (financial transfers, infrastructure mutation, database drops, IAM role modifications) should never rely on a single autonomous agent. Vizier enforces a deterministic "4-eyes" principle requiring consensus and co-signing from independent supervisor or peer agents.
+The operator creates a proposal with `propose_quorum` and shares the result with the
+enrolled approvers. Each approver reviews the action and signs the vote locally.
 
-* **Self-Approval Prohibited:** Proposing agent cannot approve its own action (`SELF_APPROVAL_DISALLOWED`).
-* **Canonical Action Hash Binding:** Approvals strictly bind to the exact action SHA-256 hash (`QUORUM_ACTION_MISMATCH`).
-* **Veto Power:** Any authorized approver casting `REJECT` immediately blocks the action.
-* **Both Stateful & Stateless Modes:** Support for Cloudflare KV proposal registry or inline stateless signatures.
-
-### 1. Asynchronous Coordination Workflow (Stateful Edge)
-
-```python
-from vizier import VizierClient
-
-client = VizierClient(api_key="your-api-key")
-
-# Step 1: Agent Alpha proposes high-risk deployment
-proposal = client.propose_quorum(
-    action_type="deploy_worker",
-    target="cloudflare_edge",
-    parameters={"worker": "payment-api", "version": "v2.0"},
-    min_approvals=2,
-    allowed_approvers=["security-auditor", "infra-lead"],
-)
-proposal_id = proposal["proposal_id"]
-action_hash = proposal["action_hash"]
-
-# Step 2: Peer Agent (Auditor) approves the proposal
-client.approve_quorum(
-    proposal_id=proposal_id,
-    approver_id="security-auditor",
-    action_hash=action_hash,
-    decision="APPROVE",
-    notes="Security review complete: 0 vulnerabilities found.",
-)
-
-# Step 3: Check proposal status
-status = client.get_quorum_proposal(proposal_id)
-print(f"Current status: {status['status']} (Approvals: {len(status['approvals'])})")
+```bash
+node scripts/mint-grant.mjs quorum-vote --key reviewer.jwk.json \
+  --proposal proposal.json --approver security-auditor --decision APPROVE > vote.json
 ```
 
-### 2. Protect Functions with `@vizier_guard(quorum_min_approvals=...)`
+The operator submits that JSON to `POST /v1/quorum/approve`, through the console
+or using `VizierClient.approve_quorum`.
 
 ```python
-@vizier_guard(
-    client=client,
-    action_type="transfer_funds",
-    target="wire_service",
-    quorum_min_approvals=2,
-    quorum_allowed_approvers=["treasury-bot", "compliance-bot"],
-)
-def wire_funds(recipient: str, amount: float):
-    # Executes ONLY if quorum requirement is verified by Vizier
-    return execute_wire(recipient, amount)
+import json
+
+with open("vote.json", encoding="utf-8") as signed_vote:
+    vote = json.load(signed_vote)
+
+client.approve_quorum(proposal_id=vote["proposal_id"], **vote["approval"])
 ```
 
-
-
+Send the proposal ID and the same action and agent with the enforcement request.
+Each proposal is consumed once across REST, MCP and A2A. See the
+[operator setup and migration notes](../../docs/PRODUCTION_PROFILE.md#signed-quorum).
 
 ## Numeric consistency preflight
 

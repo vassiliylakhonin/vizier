@@ -23,6 +23,8 @@ export function handleScheduled(controller: Pick<ScheduledController, 'cron' | '
   // Extra observations must not repeat pruning or any other scheduled mutation.
   if (!retry) {
     ctx.waitUntil(env.DB.prepare("DELETE FROM human_reviews WHERE created_at <= ? AND id NOT IN (SELECT review_id FROM financial_reservations WHERE state='CLAIMED' OR settled_at > unixepoch()-604800)").bind(Math.floor(controller.scheduledTime / 1000) - 7 * 86400).run());
+    ctx.waitUntil(env.DB.prepare("DELETE FROM quorum_proposals WHERE expires_at_ms <= ?")
+      .bind(controller.scheduledTime).run());
     ctx.waitUntil(pruneGrantLifecycle(env.DB, Math.floor(controller.scheduledTime / 1000)).catch((error: unknown) =>
       console.error(JSON.stringify({ event: 'vizier.grant_lifecycle.prune_failed', error: error instanceof Error ? error.name : 'UnknownError' }))));
     ctx.waitUntil(pruneAuditMetadata(env.DB, new Date(controller.scheduledTime))

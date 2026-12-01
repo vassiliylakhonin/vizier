@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import base64
 import json
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from .canonical import canonicalize
 
@@ -22,10 +22,8 @@ def _b64url_decode(part: str) -> bytes:
     return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
 
 
-def verify_receipt_jws(token: Any, receipt: Any, jwks: Any) -> bool:
-    """True only if ``token`` is a valid ES256 signature, by a key in ``jwks``,
-    over a payload whose ``receipt`` equals the exact ``receipt`` returned.
-    Raises ReceiptCryptoUnavailable if ``cryptography`` is missing."""
+def verified_receipt_payload(token: Any, jwks: Any) -> Optional[Dict[str, Any]]:
+    """Return the authenticated REST verification payload, or None."""
     try:
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives import hashes
@@ -38,10 +36,10 @@ def verify_receipt_jws(token: Any, receipt: Any, jwks: Any) -> bool:
 
     try:
         if not isinstance(token, str):
-            return False
+            return None
         parts = token.split(".")
         if len(parts) != 3 or not all(parts):
-            return False
+            return None
         header = json.loads(_b64url_decode(parts[0]).decode("utf-8"))
         payload = json.loads(_b64url_decode(parts[1]).decode("utf-8"))
         if (
@@ -52,15 +50,15 @@ def verify_receipt_jws(token: Any, receipt: Any, jwks: Any) -> bool:
             or not isinstance(payload, dict)
             or payload.get("iss") != RECEIPT_ISSUER
             or payload.get("engine") != "vizier_verify"
-            or canonicalize(payload.get("receipt")) != canonicalize(receipt)
+            or not isinstance(payload.get("receipt"), dict)
         ):
-            return False
+            return None
         keys = jwks.get("keys", []) if isinstance(jwks, dict) else []
         key: Dict[str, Any] = next(
             (k for k in keys if isinstance(k, dict) and k.get("kid") == header["kid"]), {}
         )
         if key.get("kty") != "EC" or key.get("crv") != "P-256":
-            return False
+            return None
         public = ec.EllipticCurvePublicNumbers(
             int.from_bytes(_b64url_decode(key["x"]), "big"),
             int.from_bytes(_b64url_decode(key["y"]), "big"),
@@ -68,9 +66,18 @@ def verify_receipt_jws(token: Any, receipt: Any, jwks: Any) -> bool:
         ).public_key()
         sig = _b64url_decode(parts[2])
         if len(sig) != 64:
-            return False
+            return None
         der = encode_dss_signature(int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big"))
         public.verify(der, f"{parts[0]}.{parts[1]}".encode("ascii"), ec.ECDSA(hashes.SHA256()))
-        return True
+        return payload
     except (InvalidSignature, ValueError, KeyError, TypeError):
+        return None
+
+
+def verify_receipt_jws(token: Any, receipt: Any, jwks: Any) -> bool:
+    """Verify the signature and compare the exact receipt returned by the API."""
+    payload = verified_receipt_payload(token, jwks)
+    try:
+        return payload is not None and canonicalize(payload["receipt"]) == canonicalize(receipt)
+    except (TypeError, ValueError):
         return False

@@ -15,7 +15,12 @@ export interface EdgeCircuitBreakerResult {
 }
 
 export interface EdgeCircuitBreakerOptions {
+  readonly organization?: string;
   readonly now?: Date;
+}
+
+async function circuitBreakerPrefix(organization?: string): Promise<string> {
+  return organization === undefined ? "cb" : `cb:tenant:${await sha256(organization)}`;
 }
 
 export async function evaluateEdgeCircuitBreaker(
@@ -35,8 +40,9 @@ export async function evaluateEdgeCircuitBreaker(
   const maxSessionActions =
     request.authority.constraints.max_session_actions ?? DEFAULT_MAX_SESSION_ACTIONS;
 
-  const trippedKey = `cb:tripped:${sessionId}`;
-  const epochKey = `cb:epoch:${sessionId}`;
+  const prefix = await circuitBreakerPrefix(options.organization);
+  const trippedKey = `${prefix}:tripped:${sessionId}`;
+  const epochKey = `${prefix}:epoch:${sessionId}`;
 
   try {
     // 1. Check if session is currently tripped
@@ -66,7 +72,7 @@ export async function evaluateEdgeCircuitBreaker(
     // 2. Fetch session epoch (version)
     const epochRaw = await kv.get(epochKey);
     const epoch = epochRaw ?? "0";
-    const budgetKey = `cb:budget:${sessionId}:${epoch}`;
+    const budgetKey = `${prefix}:budget:${sessionId}:${epoch}`;
 
     // 3. Check session budget
     const budgetRaw = await kv.get(budgetKey);
@@ -98,7 +104,7 @@ export async function evaluateEdgeCircuitBreaker(
     const paramHash = await sha256(canonicalize(request.action.parameters));
     const signature = `${request.action.type}:${request.action.target}:${paramHash}`;
     const signatureHash = await sha256(signature);
-    const loopKey = `cb:loop:${sessionId}:${epoch}:${signatureHash}`;
+    const loopKey = `${prefix}:loop:${sessionId}:${epoch}:${signatureHash}`;
 
     const historyRaw = await kv.get(loopKey);
     const cutoffMs = nowMs - windowSeconds * 1000;
@@ -167,9 +173,11 @@ export async function evaluateEdgeCircuitBreaker(
 export async function resetEdgeCircuitBreaker(
   kv: KVNamespace,
   sessionId: string,
+  organization?: string,
 ): Promise<void> {
+  const prefix = await circuitBreakerPrefix(organization);
   await Promise.all([
-    kv.delete(`cb:tripped:${sessionId}`),
-    kv.put(`cb:epoch:${sessionId}`, String(Date.now()), { expirationTtl: 86400 }),
+    kv.delete(`${prefix}:tripped:${sessionId}`),
+    kv.put(`${prefix}:epoch:${sessionId}`, String(Date.now()), { expirationTtl: 86400 }),
   ]);
 }

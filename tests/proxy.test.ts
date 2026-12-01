@@ -4,6 +4,7 @@ import type { KVNamespace } from "@cloudflare/workers-types";
 import { handleHttpRequest } from "../src/transport/http";
 import type { TransportOptions } from "../src/transport/shared";
 import { createQuorumProposal, recordQuorumApproval } from "../src/core/quorum";
+import { quorumDatabase, quorumSigners } from "./helpers/quorum";
 
 // In-memory KV Mock for testing
 class MemoryKv {
@@ -336,11 +337,14 @@ describe("Transparent AI Proxy (/v1/chat/completions & /v1/models)", () => {
     expect(b4.error.message).toContain("Vizier Loop Killer tripped on tool call 'query_database'");
   });
 
-  it("Post-LLM Quorum Gate: intercepts sensitive tool 'transfer_funds' with 403 QUORUM_REQUIRED and creates proposal", async () => {
-    const testKv = new MemoryKv() as unknown as KVNamespace;
+  it("Post-LLM Quorum Gate: also inspects a legacy function call for 'transfer_funds' with 403 QUORUM_REQUIRED and creates proposal", async () => {
+    const db = quorumDatabase();
+    const signers = await quorumSigners();
     const testOptions: TransportOptions = {
       ...options,
-      circuitBreakerKv: testKv,
+      db,
+      circuitBreakerKv: new MemoryKv() as unknown as KVNamespace,
+      quorumApproverKeySource: signers.source,
       upstreamFetch: async () =>
         new Response(
           JSON.stringify({
@@ -350,16 +354,10 @@ describe("Transparent AI Proxy (/v1/chat/completions & /v1/models)", () => {
               {
                 message: {
                   role: "assistant",
-                  tool_calls: [
-                    {
-                      id: "call_funds_1",
-                      type: "function",
-                      function: {
-                        name: "transfer_funds",
-                        arguments: JSON.stringify({ recipient: "0x123", amount: 50000, currency: "USD" }),
-                      },
-                    },
-                  ],
+                  function_call: {
+                    name: "transfer_funds",
+                    arguments: JSON.stringify({ recipient: "0x123", amount: 50000, currency: "USD" }),
+                  },
                 },
               },
             ],
@@ -385,7 +383,7 @@ describe("Transparent AI Proxy (/v1/chat/completions & /v1/models)", () => {
     expect(res.status).toBe(403);
     const body = (await res.json()) as OpenAIErrorPayload;
     expect(body.error.code).toBe("QUORUM_REQUIRED");
-    expect(body.error.message).toContain("dual-control approval (4-eyes principle)");
+    expect(body.error.message).toContain("requires two registered approvers");
     expect(body.error.details?.proposal_id).toMatch(/^prp_/);
     expect(body.error.details?.action_type).toBe("transfer_funds");
   });
@@ -598,32 +596,31 @@ describe("Transparent AI Proxy (/v1/chat/completions & /v1/models)", () => {
   });
 
   it("Quorum Gate: blocks reuse of approved proposal on mismatched action parameters with 403 QUORUM_ACTION_MISMATCH", async () => {
-    const testKv = new MemoryKv() as unknown as KVNamespace;
+    const db = quorumDatabase();
+    const signers = await quorumSigners();
     const prop = await createQuorumProposal({
-      kv: testKv,
+      db,
+      purpose: "model_proxy",
       proposer: { id: "sess-quorum-agent" },
       action: {
         type: "transfer_funds",
         target: "transfer_funds",
         parameters: { recipient: "0x123", amount: 100, currency: "USD" },
       },
-      constraints: { min_approvals: 1 },
+      constraints: { min_approvals: 2 },
     });
-    await recordQuorumApproval({
-      proposalId: prop.proposal_id,
-      approval: {
-        approver_id: "approver_alice",
-        action_hash: prop.action_hash,
-        decision: "APPROVE",
-        notes: "Approved $100",
-        timestamp: new Date().toISOString(),
-      },
-      kv: testKv,
-    });
+    for (const approver of ["reviewer-1", "reviewer-2"]) {
+      await recordQuorumApproval({
+        db, registry: signers.registry, proposalId: prop.proposal_id,
+        approval: await signers.vote(prop, approver),
+      });
+    }
 
     const testOptions: TransportOptions = {
       ...options,
-      circuitBreakerKv: testKv,
+      db,
+      circuitBreakerKv: new MemoryKv() as unknown as KVNamespace,
+      quorumApproverKeySource: signers.source,
       upstreamFetch: async () =>
         new Response(
           JSON.stringify({
@@ -669,37 +666,35 @@ describe("Transparent AI Proxy (/v1/chat/completions & /v1/models)", () => {
     expect(res.status).toBe(403);
     const body = (await res.json()) as OpenAIErrorPayload;
     expect(body.error.code).toBe("QUORUM_ACTION_MISMATCH");
-    expect(body.error.message).toContain("action hash does not match current tool call");
   });
 
   it("Quorum Gate: allows sensitive tool execution when proposal action hash matches and is approved", async () => {
-    const testKv = new MemoryKv() as unknown as KVNamespace;
+    const db = quorumDatabase();
+    const signers = await quorumSigners();
     const actionPayload = { recipient: "0x123", amount: 50000, currency: "USD" };
     const prop = await createQuorumProposal({
-      kv: testKv,
+      db,
+      purpose: "model_proxy",
       proposer: { id: "sess-quorum-agent" },
       action: {
         type: "transfer_funds",
         target: "transfer_funds",
         parameters: actionPayload,
       },
-      constraints: { min_approvals: 1 },
+      constraints: { min_approvals: 2 },
     });
-    await recordQuorumApproval({
-      proposalId: prop.proposal_id,
-      approval: {
-        approver_id: "approver_alice",
-        action_hash: prop.action_hash,
-        decision: "APPROVE",
-        notes: "Approved $50k",
-        timestamp: new Date().toISOString(),
-      },
-      kv: testKv,
-    });
+    for (const approver of ["reviewer-1", "reviewer-2"]) {
+      await recordQuorumApproval({
+        db, registry: signers.registry, proposalId: prop.proposal_id,
+        approval: await signers.vote(prop, approver),
+      });
+    }
 
     const testOptions: TransportOptions = {
       ...options,
-      circuitBreakerKv: testKv,
+      db,
+      circuitBreakerKv: new MemoryKv() as unknown as KVNamespace,
+      quorumApproverKeySource: signers.source,
       upstreamFetch: async () =>
         new Response(
           JSON.stringify({

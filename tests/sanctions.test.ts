@@ -257,15 +257,13 @@ describe("Pre-Action Sanctions Screening & Gate", () => {
     expect(addBody.status).toBe("ok");
     expect(addBody.normalized).toBe("bad-vendor.io");
 
-    // Now screening bad-vendor.io returns clean: false
-    const screenRes = await handleHttpRequest(
-      new Request("https://vizier.example/v1/sanctions/screen", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: "bad-vendor.io" }),
-      }),
-      authOptions,
-    );
+    const screen = (key?: string) => handleHttpRequest(new Request("https://vizier.example/v1/sanctions/screen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+      body: JSON.stringify({ query: "bad-vendor.io" }),
+    }), authOptions);
+    expect(await (await screen()).json()).toMatchObject({ clean: true });
+    const screenRes = await screen(TEST_API_KEY);
     expect(screenRes.status).toBe(200);
     const screenBody = (await screenRes.json()) as SanctionsScreenResponseBody;
     expect(screenBody.clean).toBe(false);

@@ -2,6 +2,7 @@ from __future__ import annotations
 import json
 import urllib.request
 import urllib.error
+from urllib.parse import urlsplit
 from typing import Any, Dict, List, Optional, Union
 
 from .models import (
@@ -28,6 +29,11 @@ class VizierError(Exception):
         self.code = code
         self.details = details
 
+class _RejectRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class VizierClient:
     """
     Official Vizier Authorization & Governance Client for AI Agents.
@@ -47,19 +53,29 @@ class VizierClient:
     def _get_headers(self) -> Dict[str, str]:
         headers = {
             "Content-Type": "application/json",
-            "User-Agent": "vizier-guard-python/0.3.4",
+            "User-Agent": "vizier-guard-python/0.3.5",
         }
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
+    def _open(self, request: urllib.request.Request):
+        origin = urlsplit(request.full_url)
+        local = origin.hostname in ("127.0.0.1", "::1", "localhost")
+        if (origin.scheme != "https" and not (origin.scheme == "http" and local)) or origin.username or origin.password:
+            raise ValueError("Use an HTTPS Vizier origin or a loopback server.")
+        return urllib.request.build_opener(_RejectRedirects).open(request, timeout=self.timeout)
+
     def _fetch_jwks(self) -> Dict[str, Any]:
         url = f"{self.base_url}/.well-known/jwks.json"
-        req = urllib.request.Request(url, headers=self._get_headers(), method="GET")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except Exception as err:
+            req = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
+            with self._open(req) as resp:
+                contents = resp.read(65537)
+                if len(contents) > 65536:
+                    raise ValueError("The published key document is too large.")
+                return json.loads(contents.decode("utf-8"))
+        except (OSError, ValueError) as err:
             raise VizierError(
                 message=f"Could not fetch published keys to verify receipt_jws: {err}",
                 status=0,
@@ -80,7 +96,7 @@ class VizierClient:
         req = urllib.request.Request(url, data=payload_bytes, headers=headers, method="POST")
 
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as response:
+            with self._open(req) as response:
                 body = response.read().decode("utf-8")
                 return json.loads(body)
         except urllib.error.HTTPError as err:
@@ -301,10 +317,11 @@ class VizierClient:
         approver_owner: Optional[str] = None,
         notes: Optional[str] = None,
         timestamp: Optional[str] = None,
+        *,
+        signature: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """
-        Approve or reject a pending quorum proposal as an independent agent/auditor.
-        """
+        """Submit a vote already signed by the enrolled approver."""
+
         import datetime
         ts = timestamp or datetime.datetime.now(datetime.timezone.utc).isoformat()
         approval: Dict[str, Any] = {
@@ -317,6 +334,8 @@ class VizierClient:
             approval["approver_owner"] = approver_owner
         if notes is not None:
             approval["notes"] = notes
+        if signature is not None:
+            approval["signature"] = signature
         return self._request(
             "/v1/quorum/approve",
             {"proposal_id": proposal_id, "approval": approval},
@@ -329,7 +348,7 @@ class VizierClient:
         url = f"{self.base_url}/v1/quorum/proposals/{proposal_id}"
         req = urllib.request.Request(url, headers=self._get_headers(), method="GET")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with self._open(req) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             raw = e.read().decode("utf-8")

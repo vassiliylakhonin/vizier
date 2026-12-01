@@ -5,7 +5,7 @@ import type { DlpEvaluationResult } from "./dlp";
 import type { NumericConsistencyEvaluationResult } from "./numeric-consistency";
 import type { GrantVerification } from "./grants";
 import type { PolicyResult } from "./types";
-import type { QuorumEvaluationResult } from "./quorum";
+import { quorumDenied, type QuorumEvaluationResult } from "./quorum";
 import type { SanctionsEvaluationResult } from "./sanctions";
 import type { VerificationRequest } from "./schemas";
 
@@ -464,19 +464,20 @@ export function evaluatePolicies(
     }
   }
 
-  if (options.quorum !== undefined && options.quorum.required) {
-    if (!options.quorum.satisfied) {
+  const quorum = options.quorum ?? (request.authority.constraints.quorum !== undefined ? quorumDenied("QUORUM_NOT_MET") : undefined);
+  if (quorum !== undefined && quorum.required) {
+    if (!quorum.satisfied) {
       results.push(
         result(
           "governance.quorum",
           "FAIL",
-          options.quorum.reasonCode ?? "QUORUM_NOT_MET",
-          options.quorum.details,
+          quorum.reasonCode ?? "QUORUM_NOT_MET",
+          quorum.details,
         ),
       );
     } else {
       results.push(
-        result("governance.quorum", "PASS", null, options.quorum.details),
+        result("governance.quorum", "PASS", null, quorum.details),
       );
     }
   }

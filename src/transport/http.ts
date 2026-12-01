@@ -10,12 +10,7 @@ import {
   actionSchema,
   addCustomSanctionsEntry,
   agentSchema,
-  computeActionHash,
-  consumeQuorumProposal,
   createQuorumProposal,
-  evaluateDlp,
-  evaluateEdgeCircuitBreaker,
-  evaluateQuorum,
   evaluateSanctions,
   evaluateSanctions50Rule,
   getQuorumProposal,
@@ -27,17 +22,10 @@ import {
   scanDlpParameters,
   scanDlpText,
   analyzeNumericConsistency,
-  evaluateNumericConsistency,
   scanNumericConsistencyParameters,
   verificationRequestSchema,
-  verifyAction,
-  type DlpEvaluationResult,
   type DlpFinding,
-  type NumericConsistencyEvaluationResult,
   type NumericConsistencyFinding,
-  type EdgeCircuitBreakerResult,
-  type QuorumEvaluationResult,
-  type SanctionsEvaluationResult,
   type Shareholder,
   type VerificationRequest,
 } from "../core/index";
@@ -54,6 +42,7 @@ import {
 import {
   jsonResponse,
   readLimitedJson,
+  resolveQuorumApproverKeys,
   type TransportOptions,
   TransportRequestError,
   principalKeysMisconfigured,
@@ -74,9 +63,11 @@ import {
   createVizierSitemap,
 } from "./catalog";
 import { handleMcpRequest } from "./mcp";
-import { authorizeEnforcement, secretsEqual } from "./auth";
+import { authorizeEnforcement, resolveEnforcement } from "./auth";
 import { activityEnabled, getDemandFunnel } from "./activity";
-import { revokeGrant, verifyWithGrantLifecycle } from "./grant-lifecycle";
+import { revokeGrant } from "./grant-lifecycle";
+import { verifyTransportAction } from "./verification";
+import { QuorumUpdateConflict } from "../core/quorum";
 import { generateApiKey, listApiKeys, revokeApiKey } from "../auth/keys";
 import { createJwks, maybeSignAgentCard } from "./jws";
 import { SERVICE_VERSION } from "../version";
@@ -236,24 +227,17 @@ function persistAuditMetadata(
   );
 }
 
-async function requireAuthenticatedIntegration(
+async function requireOperator(
   request: Request,
   options: TransportOptions,
   resourceName: string,
 ): Promise<void> {
-  const authorization = await authorizeEnforcement(request, options.apiKey, { db: options.db });
-  if (authorization === "quota_exceeded") {
-    throw new TransportRequestError(
-      429,
-      "QUOTA_EXCEEDED",
-      `Monthly API quota exceeded for this API key.`,
-    );
-  }
+  const authorization = await authorizeEnforcement(request, options.apiKey);
   if (authorization === "denied") {
     throw new TransportRequestError(
       401,
       "AUTHENTICATION_REQUIRED",
-      `A valid Bearer token or X-Vizier-Key is required for ${resourceName}.`,
+      `The operator API key is required for ${resourceName}.`,
     );
   }
   if (authorization === "evaluation") {
@@ -269,7 +253,7 @@ async function requireCovenantEnforcement(
   request: Request,
   options: TransportOptions,
 ): Promise<string> {
-  await requireAuthenticatedIntegration(
+  await requireOperator(
     request,
     options,
     "Action Covenant resources",
@@ -300,12 +284,12 @@ interface PipelineExecutionParams {
   readonly request: Request;
   readonly options: TransportOptions;
   readonly isEvaluation: boolean;
-  readonly trustedAuthority: boolean;
+  readonly organization?: string;
 }
 
 interface PipelineExecutionResult {
   readonly normalizedRequest: VerificationRequest;
-  readonly result: Awaited<ReturnType<typeof verifyAction>>;
+  readonly result: Awaited<ReturnType<typeof verifyTransportAction>>;
   readonly startedAt: number;
 }
 
@@ -329,49 +313,10 @@ async function executeVerificationPipeline(
     context: { ...parsed.data.context, source: "rest" as const },
   };
 
-  // These checks are independent inputs to the deterministic policy kernel.
-  // Run their I/O concurrently so KV latency does not add serially.
-  const circuitBreakerPromise: Promise<EdgeCircuitBreakerResult | undefined> =
-    !params.isEvaluation && params.options.circuitBreakerKv !== undefined
-      ? evaluateEdgeCircuitBreaker(params.options.circuitBreakerKv, normalizedRequest)
-      : Promise.resolve(undefined);
-  const sanctionsPromise: Promise<SanctionsEvaluationResult | undefined> =
-    normalizedRequest.authority.constraints.sanctions_screening !== false
-      ? evaluateSanctions(normalizedRequest, params.options.circuitBreakerKv)
-      : Promise.resolve(undefined);
-  const quorumPromise: Promise<QuorumEvaluationResult | undefined> =
-    normalizedRequest.authority.constraints.quorum !== undefined
-      ? evaluateQuorum(normalizedRequest, params.options.circuitBreakerKv)
-      : Promise.resolve(undefined);
-  const dlpResult: DlpEvaluationResult | undefined =
-    normalizedRequest.authority.constraints.dlp_screening !== false
-      ? evaluateDlp(normalizedRequest)
-      : undefined;
-  const numericConsistencyResult: NumericConsistencyEvaluationResult | undefined =
-    normalizedRequest.authority.constraints.numeric_consistency === true
-      ? evaluateNumericConsistency(normalizedRequest)
-      : undefined;
-  const [circuitBreakerResult, sanctionsResult, quorumResult] = await Promise.all([
-    circuitBreakerPromise,
-    sanctionsPromise,
-    quorumPromise,
-  ]);
-
-  const result = await verifyWithGrantLifecycle(
-    normalizedRequest,
-    {
-      trustedAuthority: params.trustedAuthority,
-      principalKeys: resolvePrincipalKeys(params.options),
-      signedGrantMode: resolveSignedGrantMode(params.options),
-      circuitBreaker: circuitBreakerResult,
-      sanctions: sanctionsResult,
-      dlp: dlpResult,
-      numericConsistency: numericConsistencyResult,
-      quorum: quorumResult,
-    },
-    params.options,
-    { enforce: !params.isEvaluation },
-  );
+  const result = await verifyTransportAction(normalizedRequest, params.options, {
+    enforce: !params.isEvaluation,
+    organization: params.organization,
+  });
 
   return { normalizedRequest, result, startedAt };
 }
@@ -380,7 +325,8 @@ async function handleVerify(
   request: Request,
   options: TransportOptions,
 ): Promise<Response> {
-  const authorization = await authorizeEnforcement(request, options.apiKey, { db: options.db });
+  const auth = await resolveEnforcement(request, options.apiKey, { db: options.db });
+  const authorization = auth.status;
   if (authorization === "quota_exceeded") {
     throw new TransportRequestError(
       429,
@@ -399,29 +345,9 @@ async function handleVerify(
   const { normalizedRequest, result, startedAt } = await executeVerificationPipeline({
     request,
     options,
-    isEvaluation: false,
-    trustedAuthority: authorization === "authenticated",
+    isEvaluation: authorization !== "authenticated",
+    organization: auth.status === "authenticated" && auth.role === "tenant" ? auth.organization : undefined,
   });
-
-  if (
-    result.decision === "ALLOW" &&
-    normalizedRequest.authority.constraints.quorum !== undefined &&
-    normalizedRequest.context.proposal_id
-  ) {
-    const actionHash = await computeActionHash(normalizedRequest.action);
-    const consumed = await consumeQuorumProposal(
-      normalizedRequest.context.proposal_id,
-      options.circuitBreakerKv,
-      actionHash,
-    );
-    if (!consumed) {
-      throw new TransportRequestError(
-        403,
-        "PROPOSAL_ALREADY_CONSUMED",
-        "Quorum proposal has already been consumed, expired, or action hash does not match.",
-      );
-    }
-  }
 
   const requestId =
     normalizedRequest.context.request_id ?? `req_${crypto.randomUUID()}`;
@@ -492,7 +418,6 @@ async function handleVerifyEvaluate(
     request,
     options,
     isEvaluation: true,
-    trustedAuthority: false,
   });
 
   const requestId =
@@ -513,13 +438,14 @@ async function handleVerifyEvaluate(
 
 const resetCircuitBreakerSchema = z.strictObject({
   session_id: identifierSchema,
+  org_id: z.string().trim().min(1).max(128).optional(),
 });
 
 async function handleCircuitBreakerReset(
   request: Request,
   options: TransportOptions,
 ): Promise<Response> {
-  await requireAuthenticatedIntegration(request, options, "circuit breaker reset");
+  await requireOperator(request, options, "circuit breaker reset");
   if (options.circuitBreakerKv === undefined) {
     throw new TransportRequestError(
       503,
@@ -537,7 +463,7 @@ async function handleCircuitBreakerReset(
       validationDetails(parsed.error),
     );
   }
-  await resetEdgeCircuitBreaker(options.circuitBreakerKv, parsed.data.session_id);
+  await resetEdgeCircuitBreaker(options.circuitBreakerKv, parsed.data.session_id, parsed.data.org_id);
   console.log(
     JSON.stringify({
       event: "vizier.circuit_breaker.reset",
@@ -567,7 +493,7 @@ async function handleGrantRevoke(
   request: Request,
   options: TransportOptions,
 ): Promise<Response> {
-  await requireAuthenticatedIntegration(request, options, "grant revocation");
+  await requireOperator(request, options, "grant revocation");
   if (options.db === undefined) {
     throw new TransportRequestError(
       503,
@@ -637,7 +563,8 @@ async function handleSanctionsScreen(
       source: "rest" as const,
     },
   };
-  const result = await evaluateSanctions(dummyRequest, options.circuitBreakerKv);
+  const isOperator = await authorizeEnforcement(request, options.apiKey) === "authenticated";
+  const result = await evaluateSanctions(dummyRequest, isOperator ? options.circuitBreakerKv : undefined);
   return jsonResponse({
     query,
     clean: result.clean,
@@ -680,10 +607,8 @@ async function handleSanctionsScreenEntity(
       validationDetails(parsed.error),
     );
   }
-  const result = await evaluateSanctions50Rule(
-    parsed.data,
-    options.circuitBreakerKv,
-  );
+  const isOperator = await authorizeEnforcement(request, options.apiKey) === "authenticated";
+  const result = await evaluateSanctions50Rule(parsed.data, isOperator ? options.circuitBreakerKv : undefined);
   let receiptToken: string | null = null;
   if (options.receiptSigningKey) {
     try {
@@ -733,7 +658,7 @@ async function handleSanctionsEntry(
   request: Request,
   options: TransportOptions,
 ): Promise<Response> {
-  await requireAuthenticatedIntegration(request, options, "sanctions entry management");
+  await requireOperator(request, options, "sanctions entry management");
   if (options.circuitBreakerKv === undefined) {
     throw new TransportRequestError(
       503,
@@ -901,6 +826,13 @@ async function handleNumericConsistencyScan(
   });
 }
 
+function requireQuorumDb(options: TransportOptions) {
+  if (!options.db) {
+    throw new TransportRequestError(503, "QUORUM_STORAGE_UNAVAILABLE", "Quorum requires durable storage.");
+  }
+  return options.db;
+}
+
 const quorumProposeRequestSchema = z.strictObject({
   proposer: agentSchema,
   action: actionSchema,
@@ -917,7 +849,11 @@ async function handleQuorumPropose(
   request: Request,
   options: TransportOptions,
 ): Promise<Response> {
-  await requireAuthenticatedIntegration(request, options, "quorum proposal creation");
+  await requireOperator(request, options, "quorum proposal creation");
+  const db = requireQuorumDb(options);
+  if (resolveQuorumApproverKeys(options).size === 0) {
+    throw new TransportRequestError(503, "QUORUM_APPROVERS_UNAVAILABLE", "Configure the trusted quorum approver registry.");
+  }
   const parsedJson = await readLimitedJson(request);
   const parsed = quorumProposeRequestSchema.safeParse(parsedJson);
   if (!parsed.success) {
@@ -929,7 +865,8 @@ async function handleQuorumPropose(
     );
   }
   const proposal = await createQuorumProposal({
-    kv: options.circuitBreakerKv,
+    db,
+    purpose: "verification",
     proposer: parsed.data.proposer,
     action: parsed.data.action,
     constraints: parsed.data.constraints,
@@ -942,7 +879,8 @@ async function handleQuorumApprove(
   request: Request,
   options: TransportOptions,
 ): Promise<Response> {
-  await requireAuthenticatedIntegration(request, options, "quorum approval");
+  await requireOperator(request, options, "quorum approval");
+  const db = requireQuorumDb(options);
   const parsedJson = await readLimitedJson(request);
   const parsed = quorumApproveRequestSchema.safeParse(parsedJson);
   if (!parsed.success) {
@@ -955,14 +893,15 @@ async function handleQuorumApprove(
   }
   try {
     const updated = await recordQuorumApproval({
-      kv: options.circuitBreakerKv,
+      db,
       proposalId: parsed.data.proposal_id,
       approval: parsed.data.approval,
+      registry: resolveQuorumApproverKeys(options),
     });
     return jsonResponse(updated);
   } catch (err) {
     throw new TransportRequestError(
-      400,
+      err instanceof QuorumUpdateConflict ? 409 : 400,
       "QUORUM_APPROVAL_FAILED",
       err instanceof Error ? err.message : String(err),
     );
@@ -974,8 +913,8 @@ async function handleQuorumGet(
   request: Request,
   options: TransportOptions,
 ): Promise<Response> {
-  await requireAuthenticatedIntegration(request, options, "quorum proposal lookup");
-  const proposal = await getQuorumProposal(proposalId, options.circuitBreakerKv);
+  await requireOperator(request, options, "quorum proposal lookup");
+  const proposal = await getQuorumProposal(requireQuorumDb(options), proposalId);
   if (!proposal) {
     throw new TransportRequestError(
       404,
@@ -1113,7 +1052,7 @@ async function handleInsights(
   request: Request,
   options: TransportOptions,
 ): Promise<Response> {
-  await requireAuthenticatedIntegration(request, options, "Audit insights");
+  await requireOperator(request, options, "Audit insights");
   if (options.db === undefined) {
     throw new TransportRequestError(
       503,
@@ -1128,7 +1067,7 @@ async function handleDemandFunnel(
   request: Request,
   options: TransportOptions,
 ): Promise<Response> {
-  await requireAuthenticatedIntegration(request, options, "Demand funnel");
+  await requireOperator(request, options, "Demand funnel");
   if (options.db === undefined || !activityEnabled(options)) {
     throw new TransportRequestError(
       503,
@@ -1143,7 +1082,7 @@ async function handleAuditChain(
   request: Request,
   options: TransportOptions,
 ): Promise<Response> {
-  await requireAuthenticatedIntegration(request, options, "Audit chain verification");
+  await requireOperator(request, options, "Audit chain verification");
   if (options.db === undefined) {
     throw new TransportRequestError(
       503,
@@ -1194,15 +1133,8 @@ async function requireMasterKey(
   options: TransportOptions,
   action: string,
 ): Promise<void> {
-  const token =
-    request.headers.get("X-Vizier-Key") ||
-    (request.headers.get("Authorization")?.replace(/^Bearer\s+/i, ""));
-  if (!token || !options.apiKey || !(await secretsEqual(token.trim(), options.apiKey.trim()))) {
-    throw new TransportRequestError(
-      401,
-      "UNAUTHORIZED",
-      `Master API key required to ${action}.`,
-    );
+  if (await authorizeEnforcement(request, options.apiKey) !== "authenticated") {
+    throw new TransportRequestError(401, "UNAUTHORIZED", `Master API key required to ${action}.`);
   }
   if (!options.db) {
     throw new TransportRequestError(
