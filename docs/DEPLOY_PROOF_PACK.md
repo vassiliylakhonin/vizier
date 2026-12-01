@@ -4,6 +4,10 @@
 tests and prints one PASS/FAIL line per claim below, with the tests behind it.
 It fails if a test is missing, renamed or failing.
 
+Run `npm run demo:signed-deploy` for the single walkthrough. It requires a signed
+receipt, stops a changed version with the same approval, then confirms one
+request for the approved version and stops replay. The Cloudflare API is simulated.
+
 ## What is real and what is simulated
 
 | Layer | In this run |

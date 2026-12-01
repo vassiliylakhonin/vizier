@@ -52,7 +52,7 @@ throwaway credential or key for a real integration.
 
 ## Published clients
 
-As checked on 2026-11-13, npm has SDK `0.5.17` and PyPI has `vizier-guard 0.3.4`.
+As checked on 2026-12-01, npm has SDK `0.5.18` and PyPI has `vizier-guard 0.3.5`.
 Both releases verify `/v1/verify` receipt JWS signatures, so the published path
 runs the same `--signed` demo as current source. CI runs both modes (`--signed`
 and hash-only) against exactly these published versions.
@@ -63,9 +63,9 @@ directories so the demo cannot silently import the source versions:
 ```sh
 mkdir -p .wrangler/first-block-published
 npm install --prefix .wrangler/first-block-published --no-save \
-  @agenda-intelligence/vizier-sdk@0.5.17
+  @agenda-intelligence/vizier-sdk@0.5.18
 python3 -m venv .wrangler/first-block-published/venv
-.wrangler/first-block-published/venv/bin/python -m pip install 'vizier-guard[receipts]==0.3.4'
+.wrangler/first-block-published/venv/bin/python -m pip install 'vizier-guard[receipts]==0.3.5'
 VIZIER_DEMO_SDK="$PWD/.wrangler/first-block-published/node_modules/@agenda-intelligence/vizier-sdk/dist/index.js" \
 VIZIER_DEMO_PYTHON="$PWD/.wrangler/first-block-published/venv/bin/python" \
 PYTHONPATH= node scripts/first-block.mjs --signed
@@ -95,7 +95,7 @@ the client verifies a returned JWS but tolerates its absence.
 
 ## What this proves
 
-| Check | npm 0.5.17 + PyPI 0.3.4 | Current source |
+| Check | npm 0.5.18 + PyPI 0.3.5 | Current source |
 | --- | --- | --- |
 | Real local `/v1/verify` returns missing-grant BLOCK | Yes | Yes |
 | Client checks the request hash | Yes | Yes |
@@ -116,7 +116,7 @@ no TypeScript compiler is needed to run that client script.
 - `GRANT_REQUIRED` is the intended result, not a setup error. Do not weaken the
   server's grant mode to make it disappear.
 - Python `TypeError` mentioning `require_receipt_jws`: the selected interpreter
-  has `vizier-guard` older than `0.3.4`. Install `vizier-guard[receipts]==0.3.4`
+  has `vizier-guard` older than `0.3.4`. Install `vizier-guard[receipts]==0.3.5`
   or the source extra into the interpreter named by `VIZIER_DEMO_PYTHON`.
 - `RECEIPT_VERIFICATION_UNAVAILABLE`: install the source Python `receipts` extra
   in the interpreter named by `VIZIER_DEMO_PYTHON`.
