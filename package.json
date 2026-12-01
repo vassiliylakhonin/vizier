@@ -25,6 +25,7 @@
     "pilot:worker-deploy": "npm run build --workspace @agenda-intelligence/vizier-sdk && vitest run tests/worker-version-deploy.test.ts --reporter=verbose",
     "typecheck": "wrangler types --check && tsc -p tsconfig.json && tsc -p tsconfig.test.json && tsc -p packages/sdk/tsconfig.json --noEmit && tsc -p packages/gated-deploy/tsconfig.json --noEmit && tsc -p packages/mcp-proxy/tsconfig.json --noEmit",
     "demo:first-block": "npm run build --workspace @agenda-intelligence/vizier-sdk && node scripts/first-block.mjs",
+    "demo:signed-deploy": "npm run build --workspace @agenda-intelligence/vizier-sdk && vitest run tests/worker-version-deploy.test.ts --testNamePattern 'first signed deployment demo' --reporter=default --silent=false",
     "demo:mass-ban": "npm run build --workspace @agenda-intelligence/vizier-sdk && node scripts/mass-ban-guard-demo.mjs"
   },
   "dependencies": {

@@ -173,6 +173,40 @@ describe("Worker version deployment pilot — offline execution boundary", () =>
     expect(db.prepare("SELECT status FROM human_reviews WHERE id=?").get(approval.id)!.status).toBe("APPROVED");
   });
 
+  it("first signed deployment demo binds one approval to one Worker version", async () => {
+    const approval = await approvalFor();
+    const execute = deployer({ requireSignedReceipt: true });
+
+    const changed = await execute({ plan: { ...plan, version_id: otherVersion }, grant, approval });
+    expect(changed).toMatchObject({ status: "stopped", execution: "not_performed" });
+    expect(cloud).not.toHaveBeenCalled();
+    expect(db.prepare("SELECT status FROM human_reviews WHERE id=?").get(approval.id)!.status).toBe("APPROVED");
+
+    const approved = await execute({ plan, grant, approval });
+    expect(approved.status).toBe("deployment_created");
+    if (approved.status !== "deployment_created") throw new Error("Expected the approved deployment to complete");
+    expect(approved).toMatchObject({ deploymentId, approvalId: approval.id, receiptId: expect.any(String) });
+    expect(cloud).toHaveBeenCalledTimes(1);
+    const [, request] = cloud.mock.calls[0]!;
+    expect(request?.method).toBe("POST");
+    expect(JSON.parse(request!.body as string)).toEqual({
+      strategy: "percentage", versions: [{ version_id: plan.version_id, percentage: 100 }],
+    });
+    expect(db.prepare("SELECT status FROM human_reviews WHERE id=?").get(approval.id)!.status).toBe("CONSUMED");
+
+    const replay = await execute({ plan, grant, approval });
+    expect(replay).toMatchObject({ status: "stopped", execution: "not_performed" });
+    expect(cloud).toHaveBeenCalledTimes(1);
+
+    console.info([
+      "Local demo: disposable keys and simulated Cloudflare",
+      `APPROVED Worker version ${plan.version_id} for 100% of traffic`,
+      "Changed version stopped (0 deployment requests)",
+      `ALLOW verified (ES256 receipt ${approved.receiptId})`,
+      "Approved version confirmed and replay stopped (1 deployment request total)",
+    ].join("\n"));
+  });
+
   it("requires human approval even when owner delegation is valid", async () => {
     expect(await deployer()({ plan, grant, approval: { id: "", token: "" } })).toMatchObject({ reason: "AUTHORIZATION_REQUIRED" });
     expect(cloud).not.toHaveBeenCalled();
