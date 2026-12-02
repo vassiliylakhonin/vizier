@@ -1,5 +1,5 @@
 import { assertEvaluationCannotAllow, EVALUATION_HEADERS } from "./evaluation-boundary";
-import { logServiceAccess, hasAccessObservation } from "./access-telemetry";
+import { logServiceAccess, hasAccessObservation, httpMetadataRoute } from "./access-telemetry";
 import { grantReadiness } from "./onboarding";
 import { canonicalize, sha256 } from "../core/receipts";
 import type { Receipt } from "../core/types";
@@ -1923,13 +1923,23 @@ async function handleHttpRequestInner(
 }
 
 export async function handleHttpRequest(request: Request, options: TransportOptions = {}): Promise<Response> {
+  const started = performance.now();
   const response = await handleHttpRequestInner(request, options);
   const url = new URL(request.url);
   // MCP observations include the parsed method and RPC error. Do not count twice.
   if (!hasAccessObservation(response)) {
-    const step = trafficStep(url.pathname);
-    const mcpDiscovery = url.pathname === "/mcp" && (request.method === "GET" || request.method === "HEAD");
-    logServiceAccess(request, url.pathname === "/health" ? "health" : mcpDiscovery ? "metadata" : step === "action" || step === "api" ? "action" : step === "other" ? "other" : "metadata", response);
+    const read = request.method === "GET" || request.method === "HEAD";
+    const path = read ? DISCOVERY_REDIRECTS[url.pathname] ?? url.pathname : url.pathname;
+    const step = trafficStep(path);
+    const metadataRoute = httpMetadataRoute(path);
+    const metadata = (read && metadataRoute !== "other_metadata") ||
+      (step !== "action" && step !== "api" && step !== "other");
+    const operation = path === "/health" ? "health" : metadata ? "metadata" :
+      step === "action" || step === "api" ? "action" : "other";
+    logServiceAccess(request, operation, response, {
+      metadataRoute: operation === "metadata" ? metadataRoute : undefined,
+      ioElapsedMs: performance.now() - started,
+    });
   }
   return response;
 }

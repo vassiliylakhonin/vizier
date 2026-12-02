@@ -6,11 +6,36 @@ export const ACCESS_OPERATIONS = new Set([
   'notifications/initialized', 'metadata', 'health', 'action', 'other',
 ]);
 
+type HttpMetadataRoute = "mcp_discovery" | "agent_card" | "catalog" | "other_metadata";
+const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "OPTIONS", "PUT", "PATCH", "DELETE"]);
+
+interface AccessObservation {
+  rpcError?: boolean;
+  mcpRejection?: McpRejection;
+  connection?: McpConnectionObservation;
+  correlation?: { caller_hash: string | null; correlation_status: string };
+  mcpTool?: "vizier_verify_action" | "unknown" | null;
+  timestamp?: string;
+  mcpToolFailure?: McpToolFailure;
+  metadataRoute?: HttpMetadataRoute;
+  ioElapsedMs?: number;
+}
+
+export function httpMetadataRoute(path: string): HttpMetadataRoute {
+  if (["/mcp", "/mcp.json", "/.well-known/mcp", "/.well-known/mcp.json"].includes(path)) return "mcp_discovery";
+  if (["/.well-known/agent-card.json", "/.well-known/agent.json"].includes(path)) return "agent_card";
+  if (["/.well-known/ai-catalog.json", "/.well-known/ard.json",
+       "/.well-known/agent-directory.json", "/agent-directory.json"].includes(path)) return "catalog";
+  return "other_metadata";
+}
+
 const observed = new WeakSet<Response>();
 export const hasAccessObservation = (response: Response): boolean => observed.has(response);
 
-export function logServiceAccess(request: Request, operation: string, response: Response, rpcError = false, mcpRejection?: McpRejection, connection?: McpConnectionObservation, correlation?: { caller_hash: string | null; correlation_status: string },
-  mcpTool?: "vizier_verify_action" | "unknown" | null, timestamp?: string, mcpToolFailure?: McpToolFailure): void {
+export function logServiceAccess(request: Request, operation: string, response: Response, {
+  rpcError = false, mcpRejection, connection, correlation, mcpTool, timestamp, mcpToolFailure,
+  metadataRoute, ioElapsedMs,
+}: AccessObservation = {}): void {
   observed.add(response);
   try {
     const client = (request.headers.get('x-client-id') ?? '').toLowerCase();
@@ -18,10 +43,16 @@ export function logServiceAccess(request: Request, operation: string, response: 
     const caller = client.startsWith('agenda-owner-') || /^(instinctowner|vizier-(live-)?smoke|agenda-owner-|agenda-intelligence-)/.test(ua)
       ? 'owner_synthetic' : /agenstry|glama|crawler|monitor|probe|registry/.test(ua) ? 'service_probe' : 'unsigned_external';
     const status = response.status;
+    const transport = request.method === 'POST' && new URL(request.url).pathname === '/mcp' ? 'mcp' : 'http';
+    const routeGroup = transport === 'mcp' ? 'mcp_rpc' : metadataRoute;
+    // Cloudflare's production clock advances only after I/O. A frozen clock
+    // supplies no timing sample for the request.
+    const ioSample = ioElapsedMs !== undefined && Number.isFinite(ioElapsedMs) && ioElapsedMs > 0 && ioElapsedMs <= 600_000
+      ? Math.ceil(ioElapsedMs) : null;
     console.log(JSON.stringify({
       event: 'agenda_service_access', event_version: 1, service: 'vizier',
       timestamp: timestamp ?? new Date().toISOString(), event_id: crypto.randomUUID(),
-      transport: request.method === 'POST' && new URL(request.url).pathname === '/mcp' ? 'mcp' : 'http',
+      transport,
       operation: ACCESS_OPERATIONS.has(operation) ? operation : 'other',
       access_mode: request.headers.has('authorization') || request.headers.has('x-vizier-key') ? 'credential_present' : 'unverified',
       http_status: status,
@@ -33,6 +64,11 @@ export function logServiceAccess(request: Request, operation: string, response: 
       ...(correlation ?? {}),
       ...(mcpTool === undefined ? {} : { mcp_tool: mcpTool }),
       ...(mcpToolFailure === undefined ? {} : { mcp_tool_failure: mcpToolFailure }),
+      ...(routeGroup === undefined ? {} : {
+        http_route_group: routeGroup,
+        http_method: HTTP_METHODS.has(request.method) ? request.method : 'other',
+        ...(ioSample === null ? {} : { worker_io_elapsed_ms: ioSample }),
+      }),
     }));
   } catch { /* Observability must not change authorization or response handling. */ }
 }

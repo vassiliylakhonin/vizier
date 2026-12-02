@@ -565,6 +565,7 @@ async function handleMcpRequestInner(
 }
 
 export async function handleMcpRequest(request: Request, options: TransportOptions = {}): Promise<Response> {
+  const started = performance.now();
   const observation: { operation: string; connection: McpConnectionObservation; mcpTool?: "vizier_verify_action" | "unknown" | null } = {
     operation: "other", connection: { mcp_profile: "unmeasured", mcp_header_revision: "unmeasured", mcp_body_revision: "unmeasured", mcp_client_family: "unmeasured" },
   };
@@ -589,9 +590,12 @@ export async function handleMcpRequest(request: Request, options: TransportOptio
       response = Response.json(body, {status: response.status, headers});
     }
   } catch { /* Notifications have no JSON body. */ }
+  const ioElapsedMs = performance.now() - started;
   const timestamp = new Date().toISOString();
   const correlation = await mcpCallerCorrelation(request, options.mcpCorrelationKey, timestamp);
-  logServiceAccess(request, observation.operation, response, rpcError, rejection, observation.connection,
-    correlation, observation.mcpTool, timestamp, toolFailure);
+  logServiceAccess(request, observation.operation, response, {
+    rpcError, mcpRejection: rejection, connection: observation.connection,
+    correlation, mcpTool: observation.mcpTool, timestamp, mcpToolFailure: toolFailure, ioElapsedMs,
+  });
   return response;
 }
