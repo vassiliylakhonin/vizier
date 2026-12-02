@@ -244,7 +244,7 @@ describe("MCP connection recovery", () => {
     const body = await response.json() as { error: { data: { connection_hint: {
       stateless: { protocol_version: string; params_meta: Record<string, unknown> };
     } } } };
-    expect(body).toMatchObject({ error: { data: { connection_hint: {
+    expect(body).toMatchObject({ error: { data: { header_issues: ["method_missing"], connection_hint: {
       reason: "header_mismatch", stateless: { required_headers: ["MCP-Protocol-Version", "Mcp-Method"] },
     } } } });
     const hint = body.error.data.connection_hint;
@@ -253,6 +253,40 @@ describe("MCP connection recovery", () => {
     }));
     expect(recovered.status).toBe(200);
     expect(await recovered.json()).toMatchObject({ result: { tools: [{ name: "vizier_verify_action" }] } });
+  });
+
+  it("identifies stale stateless method and version headers without copying their values", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const response = await handleHttpRequest(post("tools/list", { _meta: meta }, {
+        "MCP-Protocol-Version": "private-version",
+        "Mcp-Method": "private-method",
+      }));
+      expect(response.status).toBe(400);
+      const issues = ["protocol_version_mismatch", "method_mismatch"];
+      const body = await response.json();
+      expect(body).toMatchObject({ error: {
+        code: -32020, message: expect.stringContaining("Mcp-Method must match method"),
+        data: { header_issues: issues, connection_hint: { automatic_retry: false } },
+      } });
+      const events = log.mock.calls.map(([value]) => typeof value === "string" ? JSON.parse(value) : value)
+        .filter(e => e.event === "agenda_service_access");
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ mcp_rejection: "header_mismatch", mcp_header_issues: issues });
+      expect(JSON.stringify([body, events])).not.toContain("private-");
+    } finally { log.mockRestore(); }
+  });
+
+  it.each([
+    ["tools/list", { "Mcp-Method": "server/discover" }, "method_mismatch"],
+    ["tools/call", { "Mcp-Method": "tools/call" }, "name_missing"],
+    ["tools/call", { "Mcp-Method": "tools/call", "Mcp-Name": "wrong-name" }, "name_mismatch"],
+  ] as const)("reports the specific header problem for %s", async (method, headers, issue) => {
+    const response = await handleHttpRequest(post(method, { _meta: meta, name: "vizier_verify_action" }, {
+      "MCP-Protocol-Version": STATELESS, ...headers,
+    }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: -32020, data: { header_issues: [issue] } } });
   });
 
   it("records a finite failure reason without client text and rejects unknown protocol revisions", async () => {

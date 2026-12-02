@@ -15,7 +15,7 @@ import {
 } from "./shared";
 import { authorizeEnforcement } from "./auth";
 import { SERVICE_VERSION } from "../version";
-import { MCP_PROTOCOL_VERSION, SESSION_PROTOCOL_VERSIONS, STATELESS_ACCEPTED_REVISIONS, DEFAULT_SESSION_PROTOCOL_VERSION, connectionHint, toolDiscoveryHint, type McpRejection, type McpConnectionObservation, observedRevision, observedClientFamily } from "./mcp-profiles";
+import { MCP_PROTOCOL_VERSION, SESSION_PROTOCOL_VERSIONS, STATELESS_ACCEPTED_REVISIONS, DEFAULT_SESSION_PROTOCOL_VERSION, MCP_HEADER_ISSUE_GUIDANCE, connectionHint, toolDiscoveryHint, type McpRejection, type McpConnectionObservation, type McpHeaderIssue, observedRevision, observedClientFamily } from "./mcp-profiles";
 
 // Revisions that predate the stateless 2026-07-28 handshake. Shipping clients
 // (Claude Code, Cursor, the MCP Inspector) still open a session with
@@ -205,25 +205,21 @@ function usesStatelessProfile(input: unknown): boolean {
   );
 }
 
+function invalidMcpHeaders(id: McpRequest["id"], issues: McpHeaderIssue[]): Response {
+  return mcpError(id, -32020, issues.map(issue => MCP_HEADER_ISSUE_GUIDANCE[issue]).join(" "),
+    400, { header_issues: issues }, "header_mismatch");
+}
+
 function validateHeaders(request: Request, body: McpRequest): Response | null {
   const headerVersion = request.headers.get("MCP-Protocol-Version");
   const bodyVersion = body.params._meta["io.modelcontextprotocol/protocolVersion"];
   const headerMethod = request.headers.get("Mcp-Method");
-  if (
-    headerVersion === null ||
-    headerVersion !== bodyVersion ||
-    headerMethod === null ||
-    headerMethod !== body.method
-  ) {
-    return mcpError(
-      body.id,
-      -32020,
-      "Required MCP headers are missing or do not match the request body.",
-      400,
-      undefined,
-      "header_mismatch",
-    );
-  }
+  const issues: McpHeaderIssue[] = [];
+  if (headerVersion === null) issues.push("protocol_version_missing");
+  else if (headerVersion !== bodyVersion) issues.push("protocol_version_mismatch");
+  if (headerMethod === null) issues.push("method_missing");
+  else if (headerMethod !== body.method) issues.push("method_mismatch");
+  if (issues.length) return invalidMcpHeaders(body.id, issues);
 
   // The stateless methods are identical across every published revision, so
   // a caller mirroring a session revision into `_meta` is served instead of
@@ -245,16 +241,8 @@ function validateHeaders(request: Request, body: McpRequest): Response | null {
   if (body.method === "tools/call") {
     const name = body.params.name;
     const headerName = request.headers.get("Mcp-Name");
-    if (typeof name !== "string" || headerName !== name) {
-      return mcpError(
-        body.id,
-        -32020,
-        "Mcp-Name is missing or does not match params.name.",
-        400,
-        undefined,
-        "header_mismatch",
-      );
-    }
+    if (headerName === null) return invalidMcpHeaders(body.id, ["name_missing"]);
+    if (typeof name !== "string" || headerName !== name) return invalidMcpHeaders(body.id, ["name_mismatch"]);
   }
   return null;
 }
@@ -586,12 +574,15 @@ export async function handleMcpRequest(request: Request, options: TransportOptio
   let toolFailure: McpToolFailure | undefined;
   try {
     const body = await response.clone().json() as {
-      error?: {data?: Record<string, unknown> & {tool_failure?: McpToolFailure}};
+      error?: {data?: Record<string, unknown> & {tool_failure?: McpToolFailure; header_issues?: McpHeaderIssue[]}};
       result?: {isError?: boolean};
     };
     rpcError = body.error !== undefined || body.result?.isError === true;
     toolFailure = body.error?.data?.tool_failure;
     if (rejection !== undefined && body.error?.data) {
+      if (rejection === "header_mismatch" && body.error.data.header_issues) {
+        observation.connection.mcp_header_issues = body.error.data.header_issues;
+      }
       body.error.data.connection_hint = connectionHint(rejection, observation.connection);
       const headers = new Headers(response.headers);
       headers.delete("content-length");
