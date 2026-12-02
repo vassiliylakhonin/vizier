@@ -13,6 +13,16 @@ export type McpRejection = "accept_mismatch" | "invalid_request" | "invalid_json
   | "header_mismatch" | "unsupported_version" | "profile_method_mismatch"
   | "method_not_found" | "origin_rejected" | "body_too_large" | "content_type_mismatch";
 
+export const MCP_HEADER_ISSUE_GUIDANCE = {
+  protocol_version_missing: "Set MCP-Protocol-Version to the revision in params._meta.",
+  protocol_version_mismatch: "MCP-Protocol-Version must match the revision in params._meta.",
+  method_missing: "Set Mcp-Method to the current JSON-RPC method on every stateless POST.",
+  method_mismatch: "Mcp-Method must match method. Update it when moving from server/discover to tools/list.",
+  name_missing: "Set Mcp-Name to params.name for tools/call.",
+  name_mismatch: "Mcp-Name must match the tool name in params.name.",
+} as const;
+export type McpHeaderIssue = keyof typeof MCP_HEADER_ISSUE_GUIDANCE;
+
 export function connectionHint(reason: McpRejection, observation?: McpConnectionObservation) {
   const correction = reason === "unsupported_version"
     ? "Match the revision to one profile: session uses initialize.params.protocolVersion; stateless uses the published params._meta revision and matching headers."
@@ -116,6 +126,7 @@ export type McpConnectionObservation = {
   mcp_header_revision: McpRevision;
   mcp_body_revision: McpRevision;
   mcp_client_family: McpClientFamily;
+  mcp_header_issues?: McpHeaderIssue[];
 };
 export type McpClientFamily = "glama" | "agenstry" | "claude" | "cursor" | "inspector" | "mcp_sdk" | "other" | "missing" | "unmeasured";
 
