@@ -29,6 +29,7 @@ An agent proposes a fictional purchase within its declared spending limit, but t
 | --- | --- | --- |
 | Agent tool calls | Permitted actions, exact targets, constraints, and grant expiry | [Signed delegation](#start-with-signed-delegation) |
 | Existing MCP tools | Allowed tools and upstream routes, checked before forwarding | [MCP enforcement proxy](packages/mcp-proxy/README.md) |
+| Versioned JSON schemas | Backward compatibility and packaged mirrors, with ADR citations | [Check schema changes](docs/ADR_DIFF.md) |
 | Cloudflare Worker deployments | Human approval of one uploaded version, promoted to 100% traffic | [Pilot acceptance cases](docs/WORKER_DEPLOY_PILOT.md#acceptance-record-for-one-external-workflow) |
 | Sensitive operations | An explicit human-review step bound to the proposed action | [Review helpers](packages/sdk/README.md#explicit-human-reviews) |
 

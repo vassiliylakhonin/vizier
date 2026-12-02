@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { readFile } from "node:fs/promises";
 import { evaluateArguments, guardPolicySchema } from "./session-guard.js";
 import { explainDecision, formatExplanation } from "./explain.js";
+import { runCheckDiff } from "./adr-diff-cli.js";
 
 export async function testPolicy(input: unknown) {
   const policy = guardPolicySchema.parse(input);
@@ -63,8 +64,10 @@ async function runExplain(args: string[]): Promise<void> {
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   if (process.argv[2] === "explain") {
     await runExplain(process.argv.slice(3));
+  } else if (process.argv[2] === "check-diff") {
+    process.exitCode = await runCheckDiff(process.argv.slice(3));
   } else if (process.argv[2] !== "test-policy" || !process.argv[3]) {
-    console.error("Usage: vizier test-policy <operator-policy.json>\n       vizier explain <response.json | -> | --code CODE[,CODE]"); process.exitCode = 2;
+    console.error("Usage: vizier test-policy <operator-policy.json>\n       vizier explain <response.json | -> | --code CODE[,CODE]\n       vizier check-diff --help"); process.exitCode = 2;
   } else {
     try {
       const report = await testPolicy(JSON.parse(await readFile(process.argv[3], "utf8")));
