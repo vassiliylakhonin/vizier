@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleHttpRequest } from '../src/transport/http';
+import { logServiceAccess } from '../src/transport/access-telemetry';
 
 describe('content-free standalone access telemetry', () => {
   it.each(['GET', 'HEAD'])('records %s /mcp capability discovery as HTTP metadata, never an action', async (method) => {
@@ -10,10 +11,43 @@ describe('content-free standalone access telemetry', () => {
       const events=log.mock.calls.map(c=>{try{return typeof c[0]==='string'?JSON.parse(c[0]):c[0]}catch{return null}})
         .filter(e=>e?.event==='agenda_service_access');
       expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({operation:'metadata',transport:'http',outcome:'success',caller_kind:'unsigned_external'});
+      expect(events[0]).toMatchObject({operation:'metadata',transport:'http',outcome:'success',caller_kind:'unsigned_external',
+        http_method:method,http_route_group:'mcp_discovery'});
       expect(events[0]).not.toHaveProperty('mcp_profile');
       expect(JSON.stringify(events)).not.toContain('private-query');
     } finally {log.mockRestore()}
+  });
+  it.each([
+    ['/.well-known/agent-card.json', 'agent_card', 200],
+    ['/.well-known/ai-catalog.json', 'catalog', 200],
+    ['/discovery/resources', 'catalog', 308],
+    ['/api/mcp', 'mcp_discovery', 308],
+    ['/llms.txt', 'other_metadata', 200],
+  ] as const)('groups %s at the server without retaining URL values', async (path, route, status) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const response = await handleHttpRequest(new Request(`https://vizier.example${path}?private-query`,
+        {headers:{'X-Client-Id':'agenda-owner-test'}}));
+      expect(response.status).toBe(status);
+      const events = log.mock.calls.flatMap(([row]) => typeof row === 'string' ? [JSON.parse(row)] : [])
+        .filter(row => row.event === 'agenda_service_access');
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({operation:'metadata',http_route_group:route,http_method:'GET',http_status:status});
+      expect(events[0]).not.toHaveProperty('path');
+      expect(JSON.stringify(events)).not.toContain('private-query');
+    } finally {log.mockRestore();}
+  });
+  it('records bounded I/O timing and omits a frozen clock sample', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const request = new Request('https://vizier.example/.well-known/agent-card.json');
+      for (const ioElapsedMs of [0, 7.1, Number.POSITIVE_INFINITY]) {
+        logServiceAccess(request, 'metadata', new Response(null, {status:503}),
+          {metadataRoute:'agent_card',ioElapsedMs});
+      }
+      const timing = log.mock.calls.map(([row]) => JSON.parse(row).worker_io_elapsed_ms);
+      expect(timing).toEqual([undefined, 8, undefined]);
+    } finally {log.mockRestore();}
   });
   it('separates MCP discovery, tool errors and access refusals exactly once without submitted values', async () => {
     const log=vi.spyOn(console,'log').mockImplementation(()=>{});
@@ -29,7 +63,8 @@ describe('content-free standalone access telemetry', () => {
         const events=log.mock.calls.map(c=>{try{return typeof c[0]==='string'?JSON.parse(c[0]):c[0]}catch{return null}})
           .filter(e=>e?.event==='agenda_service_access');
         expect(events).toHaveLength(1);
-        expect(events[0]).toMatchObject({service:'vizier',operation:method,outcome:expected,caller_kind:'owner_synthetic',access_mode:'unverified'});
+        expect(events[0]).toMatchObject({service:'vizier',operation:method,outcome:expected,caller_kind:'owner_synthetic',
+          access_mode:'unverified',http_method:'POST',http_route_group:'mcp_rpc'});
         if (method === 'tools/call') expect(events[0].mcp_tool_failure).toBe('unknown_tool');
         else expect(events[0]).not.toHaveProperty('mcp_tool_failure');
         expect(events[0]).not.toHaveProperty('authorization');
