@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleHttpRequest } from '../src/transport/http';
 import { logServiceAccess } from '../src/transport/access-telemetry';
+import { mcpCallerCorrelation } from '../src/transport/mcp-correlation';
 
 describe('content-free standalone access telemetry', () => {
   it.each(['GET', 'HEAD'])('records %s /mcp capability discovery as HTTP metadata, never an action', async (method) => {
@@ -48,6 +49,27 @@ describe('content-free standalone access telemetry', () => {
       const timing = log.mock.calls.map(([row]) => JSON.parse(row).worker_io_elapsed_ms);
       expect(timing).toEqual([undefined, 8, undefined]);
     } finally {log.mockRestore();}
+  });
+  it('keeps public discovery repeats in a separate daily namespace', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const key = Buffer.alloc(32, 9).toString('base64url');
+      const headers = {'CF-Connecting-IP':'192.0.2.19','User-Agent':'private-agent','If-None-Match':'"private-etag"'};
+      const manifest = new Request('https://vizier.example/.well-known/mcp.json?private-query', {headers});
+      await handleHttpRequest(manifest, {mcpCorrelationKey:key});
+      await handleHttpRequest(manifest, {mcpCorrelationKey:key});
+      await handleHttpRequest(new Request('https://vizier.example/mcp', {headers:{...headers, Authorization:'Bearer private-key'}}),
+        {mcpCorrelationKey:key});
+      const [first, repeat, credentialed] = log.mock.calls.flatMap(([row]) =>
+        typeof row === 'string' ? [JSON.parse(row)] : []).filter(row => row.event === 'agenda_service_access');
+      expect(first).toMatchObject({http_discovery_variant:'well_known_json',http_conditional_request:true,
+        correlation_status:'available'});
+      expect(first.caller_hash).toMatch(/^[0-9a-f]{32}$/);
+      expect(repeat.caller_hash).toBe(first.caller_hash);
+      expect((await mcpCallerCorrelation(manifest, key, first.timestamp)).caller_hash).not.toBe(first.caller_hash);
+      expect(credentialed).not.toHaveProperty('caller_hash');
+      expect(JSON.stringify([first, repeat, credentialed])).not.toMatch(/private-|192\.0\.2\.19/);
+    } finally { log.mockRestore(); }
   });
   it('separates MCP discovery, tool errors and access refusals exactly once without submitted values', async () => {
     const log=vi.spyOn(console,'log').mockImplementation(()=>{});

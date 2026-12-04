@@ -111,3 +111,11 @@ enablement remains unmeasured. Do not enable a secret before the vault collector
 understands the new fields; no change here provisions the secret automatically.
 
 Counts from this feature are distinct from the separate rolling audit snapshot.
+
+Successful public MCP discovery GETs can also carry a daily pseudonym when the
+same optional secret is configured. Discovery uses a separate HMAC namespace,
+so these observations cannot be joined to authenticated activity or MCP RPC
+observations by their pseudonym. The finite route variant and presence of a
+conditional request header contain no URL queries or header values. The Vault
+counts same-route repeats among correlated GETs in memory. CDN hits that do not
+invoke the Worker are outside this measurement.

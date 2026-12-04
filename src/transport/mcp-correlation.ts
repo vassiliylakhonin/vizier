@@ -3,6 +3,7 @@ export async function mcpCallerCorrelation(
   request: Request,
   encodedKey: string | undefined,
   timestamp: string,
+  purpose: "rpc" | "discovery" = "rpc",
 ): Promise<{ caller_hash: string | null; correlation_status: "available" | "not_configured" | "no_network_address" | "error" }> {
   // 32 random bytes, unpadded base64url. No static or weak fallback.
   if (!encodedKey || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(encodedKey)) {
@@ -16,7 +17,8 @@ export async function mcpCallerCorrelation(
     const key = Uint8Array.from(raw, c => c.charCodeAt(0));
     const imported = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const agent = (request.headers.get("User-Agent") ?? "").slice(0, 256);
-    const input = JSON.stringify(["vizier-mcp-correlation-v1", timestamp.slice(0, 10), ip, agent]);
+    const namespace = purpose === "discovery" ? "vizier-mcp-discovery-v1" : "vizier-mcp-correlation-v1";
+    const input = JSON.stringify([namespace, timestamp.slice(0, 10), ip, agent]);
     const signature = await crypto.subtle.sign("HMAC", imported, new TextEncoder().encode(input));
     const caller_hash = Array.from(new Uint8Array(signature).slice(0, 16), b => b.toString(16).padStart(2, "0")).join("");
     return { caller_hash, correlation_status: "available" };
