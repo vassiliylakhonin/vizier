@@ -7,6 +7,13 @@ export const ACCESS_OPERATIONS = new Set([
 ]);
 
 type HttpMetadataRoute = "mcp_discovery" | "agent_card" | "catalog" | "other_metadata";
+const MCP_DISCOVERY_VARIANTS = {
+  "/mcp": "primary",
+  "/mcp.json": "json_alias",
+  "/.well-known/mcp": "well_known_alias",
+  "/.well-known/mcp.json": "well_known_json",
+} as const;
+type DiscoveryVariant = (typeof MCP_DISCOVERY_VARIANTS)[keyof typeof MCP_DISCOVERY_VARIANTS];
 const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "OPTIONS", "PUT", "PATCH", "DELETE"]);
 
 interface AccessObservation {
@@ -18,15 +25,22 @@ interface AccessObservation {
   timestamp?: string;
   mcpToolFailure?: McpToolFailure;
   metadataRoute?: HttpMetadataRoute;
+  discoveryVariant?: DiscoveryVariant;
   ioElapsedMs?: number;
 }
 
 export function httpMetadataRoute(path: string): HttpMetadataRoute {
-  if (["/mcp", "/mcp.json", "/.well-known/mcp", "/.well-known/mcp.json"].includes(path)) return "mcp_discovery";
+  if (mcpDiscoveryVariant(path)) return "mcp_discovery";
   if (["/.well-known/agent-card.json", "/.well-known/agent.json"].includes(path)) return "agent_card";
   if (["/.well-known/ai-catalog.json", "/.well-known/ard.json",
        "/.well-known/agent-directory.json", "/agent-directory.json"].includes(path)) return "catalog";
   return "other_metadata";
+}
+
+export function mcpDiscoveryVariant(path: string): DiscoveryVariant | undefined {
+  return Object.hasOwn(MCP_DISCOVERY_VARIANTS, path)
+    ? MCP_DISCOVERY_VARIANTS[path as keyof typeof MCP_DISCOVERY_VARIANTS]
+    : undefined;
 }
 
 const observed = new WeakSet<Response>();
@@ -34,7 +48,7 @@ export const hasAccessObservation = (response: Response): boolean => observed.ha
 
 export function logServiceAccess(request: Request, operation: string, response: Response, {
   rpcError = false, mcpRejection, connection, correlation, mcpTool, timestamp, mcpToolFailure,
-  metadataRoute, ioElapsedMs,
+  metadataRoute, discoveryVariant, ioElapsedMs,
 }: AccessObservation = {}): void {
   observed.add(response);
   try {
@@ -64,6 +78,10 @@ export function logServiceAccess(request: Request, operation: string, response: 
       ...(correlation ?? {}),
       ...(mcpTool === undefined ? {} : { mcp_tool: mcpTool }),
       ...(mcpToolFailure === undefined ? {} : { mcp_tool_failure: mcpToolFailure }),
+      ...(discoveryVariant === undefined ? {} : {
+        http_discovery_variant: discoveryVariant,
+        http_conditional_request: request.headers.has("if-none-match") || request.headers.has("if-modified-since"),
+      }),
       ...(routeGroup === undefined ? {} : {
         http_route_group: routeGroup,
         http_method: HTTP_METHODS.has(request.method) ? request.method : 'other',

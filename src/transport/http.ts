@@ -1,5 +1,6 @@
 import { assertEvaluationCannotAllow, EVALUATION_HEADERS } from "./evaluation-boundary";
-import { logServiceAccess, hasAccessObservation, httpMetadataRoute } from "./access-telemetry";
+import { logServiceAccess, hasAccessObservation, httpMetadataRoute, mcpDiscoveryVariant } from "./access-telemetry";
+import { mcpCallerCorrelation } from "./mcp-correlation";
 import { grantReadiness } from "./onboarding";
 import { canonicalize, sha256 } from "../core/receipts";
 import type { Receipt } from "../core/types";
@@ -1936,8 +1937,18 @@ export async function handleHttpRequest(request: Request, options: TransportOpti
       (step !== "action" && step !== "api" && step !== "other");
     const operation = path === "/health" ? "health" : metadata ? "metadata" :
       step === "action" || step === "api" ? "action" : "other";
+    const discoveryVariant = request.method === "GET" && metadataRoute === "mcp_discovery"
+      ? mcpDiscoveryVariant(url.pathname) : undefined;
+    const timestamp = discoveryVariant ? new Date().toISOString() : undefined;
+    const correlation = timestamp && (response.status === 200 || response.status === 304) &&
+      !request.headers.has("authorization") && !request.headers.has("x-vizier-key")
+      ? await mcpCallerCorrelation(request, options.mcpCorrelationKey, timestamp, "discovery")
+      : undefined;
     logServiceAccess(request, operation, response, {
       metadataRoute: operation === "metadata" ? metadataRoute : undefined,
+      discoveryVariant,
+      timestamp,
+      correlation,
       ioElapsedMs: performance.now() - started,
     });
   }
