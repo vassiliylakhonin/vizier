@@ -150,9 +150,17 @@ describe("MCP connection recovery", () => {
     const listed = await handleHttpRequest(post("tools/list", params,
       { ...headers, ...(stateless ? { "Mcp-Method": "tools/list" } : {}) }));
     type FirstCheck = ReturnType<typeof import("../src/transport/onboarding").firstMcpCheck>;
-    const listing = await listed.json() as {result: {tools: [{_meta: {"com.vizier/readiness": {first_check: FirstCheck}}}]}};
-    const sample = listing.result.tools[0]._meta["com.vizier/readiness"].first_check;
+    const listing = await listed.json() as {result: {tools: [{
+      description: string;
+      _meta: {"com.vizier/readiness": {first_check: FirstCheck}};
+    }]}};
+    const tool = listing.result.tools[0];
+    const sample = tool._meta["com.vizier/readiness"].first_check;
     expect(sample).toBeDefined();
+    const [intro, example, delegation] = tool.description.split("\n\n");
+    expect(intro).toContain("expect BLOCK or REVIEW");
+    expect(example).toBe(JSON.stringify(sample.body.params.arguments));
+    expect(delegation).toContain("Signed grant mode:");
     for (const [name, failure] of [
       ["wrong-tool", "unknown_tool"],
       ["vizier_verify_action", "invalid_tool_arguments"],

@@ -82,10 +82,15 @@ const verifyTool = Object.freeze({
 });
 
 function verifyToolForOptions(options: TransportOptions, stateless: boolean, revision: string | null) {
+  const readiness = grantReadiness(options);
   return {
     ...verifyTool,
-    description: `${verifyTool.description} ${grantInstructions(options)} Synthetic example arguments (not authority): ${JSON.stringify(grantReadiness(options).example_arguments)}`,
-    _meta: { "com.vizier/readiness": { ...grantReadiness(options), first_check: firstMcpCheck(stateless, revision) } },
+    description: [
+      `${verifyTool.description} For your first check, pass the synthetic arguments below without a Bearer token and expect BLOCK or REVIEW. Use this sample for evaluation only.`,
+      JSON.stringify(readiness.example_arguments),
+      grantInstructions(options),
+    ].join("\n\n"),
+    _meta: { "com.vizier/readiness": { ...readiness, first_check: firstMcpCheck(stateless, revision) } },
   };
 }
 
