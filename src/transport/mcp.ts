@@ -1,6 +1,6 @@
 import { assertEvaluationCannotAllow, EVALUATION_METADATA } from "./evaluation-boundary";
 import { mcpCallerCorrelation } from "./mcp-correlation";
-import { logServiceAccess, ACCESS_OPERATIONS, type McpToolFailure } from "./access-telemetry";
+import { logServiceAccess, ACCESS_OPERATIONS, type McpArgumentIssue, type McpToolFailure } from "./access-telemetry";
 import { z } from "zod";
 
 import { firstMcpCheck, grantReadiness, grantInstructions } from "./onboarding";
@@ -273,6 +273,18 @@ function toolRecovery(request: Request, params: Record<string, unknown>) {
   };
 }
 
+// Log categories only. Zod paths and messages remain in the caller's response.
+function argumentIssueCategory(issue: z.core.$ZodIssue, input: unknown): McpArgumentIssue {
+  if (issue.code === "unrecognized_keys") return "unknown_field";
+  if (issue.code !== "invalid_type") return "invalid_value";
+  let value = input;
+  for (const key of issue.path) {
+    value = value !== null && typeof value === "object" && Object.hasOwn(value, key)
+      ? (value as Record<PropertyKey, unknown>)[key] : undefined;
+  }
+  return value === undefined ? "missing_required" : "invalid_type";
+}
+
 // One verification path for both profiles: authorization, argument validation,
 // and the decision are identical; only the JSON-RPC envelope differs.
 async function runVerifyTool(
@@ -315,6 +327,7 @@ async function runVerifyTool(
           path: issue.path.map(String),
           message: issue.message,
         })),
+        issue_categories: [...new Set(parsed.error.issues.map(issue => argumentIssueCategory(issue, params.arguments)))].sort(),
         tool_hint: toolRecovery(request, params),
       },
     };
@@ -573,13 +586,15 @@ export async function handleMcpRequest(request: Request, options: TransportOptio
   const rejection = connectionRejections.get(response);
   let rpcError = false;
   let toolFailure: McpToolFailure | undefined;
+  let argumentIssues: McpArgumentIssue[] | undefined;
   try {
     const body = await response.clone().json() as {
-      error?: {data?: Record<string, unknown> & {tool_failure?: McpToolFailure; header_issues?: McpHeaderIssue[]}};
+      error?: {data?: Record<string, unknown> & {tool_failure?: McpToolFailure; header_issues?: McpHeaderIssue[]; issue_categories?: McpArgumentIssue[]}};
       result?: {isError?: boolean};
     };
     rpcError = body.error !== undefined || body.result?.isError === true;
     toolFailure = body.error?.data?.tool_failure;
+    argumentIssues = body.error?.data?.issue_categories;
     if (rejection !== undefined && body.error?.data) {
       if (rejection === "header_mismatch" && body.error.data.header_issues) {
         observation.connection.mcp_header_issues = body.error.data.header_issues;
@@ -596,6 +611,7 @@ export async function handleMcpRequest(request: Request, options: TransportOptio
   logServiceAccess(request, observation.operation, response, {
     rpcError, mcpRejection: rejection, connection: observation.connection,
     correlation, mcpTool: observation.mcpTool, timestamp, mcpToolFailure: toolFailure, ioElapsedMs,
+    mcpArgumentIssues: argumentIssues,
   });
   return response;
 }

@@ -103,6 +103,13 @@ provider log retention still governs how long individual events can exist.
 raw names and arguments are never added. Rate-limited requests rejected before
 the MCP handler are outside this correlation stream.
 
+For `vizier_verify_action` argument errors, `mcp_argument_issues` lists distinct
+categories from a fixed set: `missing_required`, `invalid_type`, `invalid_value`
+and `unknown_field`. Zod paths, values and messages stay out of telemetry.
+The Vault uses the temporary pseudonym to count a later result on the same
+tool and MCP profile within 30 minutes, scoped to the same day and caller
+label. A later result does not establish that the original input was repaired.
+
 Install the corresponding private-vault collector changes first: it derives
 same-day, same-label 30-minute aggregate recovery observations in memory and
 never commits the new pseudonyms to Git. A partial/provider snapshot is a lower
