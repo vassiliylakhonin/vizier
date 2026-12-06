@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { mcpCallerCorrelation } from "../src/transport/mcp-correlation";
 import { handleHttpRequest } from "../src/transport/http";
+import { grantReadiness } from "../src/transport/onboarding";
 
 const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"; // synthetic 32-byte test key
 const req = (ip = "192.0.2.2", agent = "test-agent") => new Request("https://example.test/mcp", {
@@ -8,6 +9,12 @@ const req = (ip = "192.0.2.2", agent = "test-agent") => new Request("https://exa
 });
 const DAY = "2026-10-30T03:00:00.000Z";
 afterEach(() => vi.restoreAllMocks());
+
+function accessEvents(calls: unknown[][]): Record<string, unknown>[] {
+  return calls
+    .map(([entry]) => typeof entry === "string" ? JSON.parse(entry) : entry)
+    .filter(entry => entry?.event === "agenda_service_access");
+}
 
 describe("daily MCP correlation", () => {
   it("uses a keyed pseudonym scoped to UTC day and input, without fallback", async () => {
@@ -33,15 +40,37 @@ describe("daily MCP correlation", () => {
         name, arguments: { prompt: "private-content" },
       } }) });
       await handleHttpRequest(request, { mcpCorrelationKey: KEY });
-      const events = log.mock.calls.map(c => { try { return JSON.parse(String(c[0])); } catch { return null; } })
-        .filter(e => e?.event === "agenda_service_access");
+      const events = accessEvents(log.mock.calls);
       expect(events).toHaveLength(1);
+      assert(events[0]);
       rows.push(events[0]);
     }
-    expect(rows[0]).toMatchObject({ mcp_tool: "vizier_verify_action", correlation_status: "available" });
+    expect(rows[0]).toMatchObject({ mcp_tool: "vizier_verify_action", correlation_status: "available",
+      mcp_argument_issues: ["missing_required", "unknown_field"] });
     expect(rows[1]).toMatchObject({ mcp_tool: "unknown", correlation_status: "available" });
     expect(rows[0]?.caller_hash).toBe(rows[1]?.caller_hash);
     const text = JSON.stringify(rows);
     for (const forbidden of ["private-", "192.0.2.2", KEY]) expect(text).not.toContain(forbidden);
+  });
+
+  it("classifies argument errors without logging any field path or value", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const example = grantReadiness({}).example_arguments;
+    const request = new Request("https://example.test/mcp", { method: "POST", headers: {
+      "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.2", "User-Agent": "test-agent",
+    }, body: JSON.stringify({ jsonrpc: "2.0", id: "test", method: "tools/call", params: {
+      name: "vizier_verify_action", arguments: {
+        ...example, agent: { id: 42 }, context: { ...example.context, source: "confidential-value" },
+        "confidential-field": "do-not-log",
+      },
+    } }) });
+    const response = await handleHttpRequest(request, { mcpCorrelationKey: KEY });
+    expect(response.status).toBe(200);
+    const categories = ["invalid_type", "invalid_value", "missing_required", "unknown_field"];
+    expect(await response.json()).toMatchObject({ error: { code: -32602, data: { issue_categories: categories } } });
+    const logRows = accessEvents(log.mock.calls);
+    expect(logRows).toHaveLength(1);
+    expect(logRows[0]).toMatchObject({ mcp_tool_failure: "invalid_tool_arguments", mcp_argument_issues: categories });
+    expect(JSON.stringify(logRows)).not.toMatch(/confidential|do-not-log/);
   });
 });

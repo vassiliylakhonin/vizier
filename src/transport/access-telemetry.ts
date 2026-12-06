@@ -1,6 +1,7 @@
 /** Content-free observations. Declared owner/probe labels are not authentication. */
 import type { McpRejection, McpConnectionObservation } from "./mcp-profiles";
 export type McpToolFailure = "unknown_tool" | "invalid_tool_arguments" | "invalid_credential";
+export type McpArgumentIssue = "missing_required" | "invalid_type" | "invalid_value" | "unknown_field";
 export const ACCESS_OPERATIONS = new Set([
   'initialize', 'server/discover', 'tools/list', 'tools/call', 'ping',
   'notifications/initialized', 'metadata', 'health', 'action', 'other',
@@ -24,6 +25,7 @@ interface AccessObservation {
   mcpTool?: "vizier_verify_action" | "unknown" | null;
   timestamp?: string;
   mcpToolFailure?: McpToolFailure;
+  mcpArgumentIssues?: readonly McpArgumentIssue[];
   metadataRoute?: HttpMetadataRoute;
   discoveryVariant?: DiscoveryVariant;
   ioElapsedMs?: number;
@@ -47,7 +49,7 @@ const observed = new WeakSet<Response>();
 export const hasAccessObservation = (response: Response): boolean => observed.has(response);
 
 export function logServiceAccess(request: Request, operation: string, response: Response, {
-  rpcError = false, mcpRejection, connection, correlation, mcpTool, timestamp, mcpToolFailure,
+  rpcError = false, mcpRejection, connection, correlation, mcpTool, timestamp, mcpToolFailure, mcpArgumentIssues,
   metadataRoute, discoveryVariant, ioElapsedMs,
 }: AccessObservation = {}): void {
   observed.add(response);
@@ -78,6 +80,8 @@ export function logServiceAccess(request: Request, operation: string, response: 
       ...(correlation ?? {}),
       ...(mcpTool === undefined ? {} : { mcp_tool: mcpTool }),
       ...(mcpToolFailure === undefined ? {} : { mcp_tool_failure: mcpToolFailure }),
+      ...(mcpTool === "vizier_verify_action" && mcpToolFailure === "invalid_tool_arguments" && mcpArgumentIssues?.length
+        ? { mcp_argument_issues: mcpArgumentIssues } : {}),
       ...(discoveryVariant === undefined ? {} : {
         http_discovery_variant: discoveryVariant,
         http_conditional_request: request.headers.has("if-none-match") || request.headers.has("if-modified-since"),
