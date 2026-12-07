@@ -157,7 +157,7 @@ export function createAgentCard(origin: string): Readonly<Record<string, unknown
   return Object.freeze({
     name: "Vizier",
     description:
-      "Verify signed permissions for an AI agent tool call. Send one proposed action and its owner-signed grant to get ALLOW, REVIEW or BLOCK with reasons and a receipt tied to that exact request. Try the free missing-grant demo without a key: it returns BLOCK. Anonymous evaluation cannot return ALLOW; only your authenticated integration can enforce the decision.",
+      "Verify signed permissions for an AI agent tool call. Send one proposed action and its owner-signed grant to get ALLOW, REVIEW or BLOCK with reasons and a receipt tied to that exact request. Try the free missing-grant demo without a key: it returns BLOCK. Anonymous evaluation cannot return ALLOW. No LLM decides; your authenticated integration enforces the result.",
     provider: {
       organization: "Vassiliy Lakhonin",
       url: "https://github.com/vassiliylakhonin",
