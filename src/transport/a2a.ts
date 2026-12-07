@@ -157,7 +157,7 @@ export function createAgentCard(origin: string): Readonly<Record<string, unknown
   return Object.freeze({
     name: "Vizier",
     description:
-      "Check a proposed agent tool call against the owner's signed, scoped grant. Get ALLOW, REVIEW or BLOCK with reasons and a request-bound receipt. No LLM decides; your authenticated integration enforces the result.",
+      "Verify signed permissions for an AI agent tool call. Send one proposed action and its owner-signed grant to get ALLOW, REVIEW or BLOCK with reasons and a receipt tied to that exact request. Try the free missing-grant demo without a key: it returns BLOCK. Anonymous evaluation cannot return ALLOW. No LLM decides; your authenticated integration enforces the result.",
     provider: {
       organization: "Vassiliy Lakhonin",
       url: "https://github.com/vassiliylakhonin",
@@ -219,10 +219,10 @@ export function createAgentCard(origin: string): Readonly<Record<string, unknown
     skills: [
       {
         id: "verify_agent_action",
-        name: "Verify Agent Action",
+        name: "Verify Signed Agent Tool Permissions",
         description:
-          "Evaluate whether a proposed agent action is allowed by delegated authority, policy, target, and context. The free worked example evaluates a fictional purchase and explains why a missing principal grant blocks it.",
-        tags: ["authorization", "policy", "agent-actions"],
+          "Check an exact AI agent tool call against its signed grant, policy, and target. In the free example, a fictional purchase with no owner grant yields BLOCK and the missing-grant reason. No tool is executed.",
+        tags: ["authorization", "policy", "agent-actions", "signed-delegation", "tool-permissions"],
         examples: [
           VIZIER_CATALOG_EXAMPLE,
         ],
