@@ -2,26 +2,22 @@
 
 # Vizier
 
-**Authorize AI agent actions before tools execute. No LLM is involved in the authorization decision.**
+**Check what an AI agent is allowed to do before a tool runs. No LLM makes the authorization decision.**
+
+[**Try a blocked action in the playground**](https://vizier.agendamcp.dpdns.org/playground#missing-grant) · [**Run the local demo**](#quick-start) · [**Protect an MCP tool**](#enforce-authorization-on-your-own-mcp-tools)
+
+Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring permissions** and deterministic policies. It returns `ALLOW`, `BLOCK`, or `REVIEW` with a receipt tied to the exact request. A trusted guard enforces the decision; Vizier does not execute the action.
+
+> **Example:** An agent proposes a fictional purchase within its spending limit, but it has no signed permission from the owner. Vizier returns `BLOCK (GRANT_REQUIRED)`. A correctly integrated guard stops the call before it reaches the payment API. The playground never makes a purchase.
 
 [![npm](https://img.shields.io/npm/v/%40agenda-intelligence%2Fvizier-sdk)](https://www.npmjs.com/package/@agenda-intelligence/vizier-sdk)
 [![CI](https://github.com/vassiliylakhonin/vizier/actions/workflows/ci.yml/badge.svg)](https://github.com/vassiliylakhonin/vizier/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/vassiliylakhonin/vizier)](https://github.com/vassiliylakhonin/vizier/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Vizier checks proposed tool calls against **owner-signed, scoped, expiring permissions** and deterministic policies. It returns `ALLOW`, `BLOCK`, or `REVIEW`, with rule results and a receipt bound to the request. Your trusted guard enforces the result before a deployment, repository write, database change, message, or payment API call.
+[TypeScript and Python demo](docs/FIRST_BLOCK.md) · [Signed delegation](#start-with-signed-delegation) · [API reference](https://vizier.agendamcp.dpdns.org/docs) · [Threat model](docs/THREAT_MODEL.md)
 
-Use the TypeScript or Python client, protect existing tools with the MCP proxy, or integrate through REST and A2A.
-
-[Try the playground](https://vizier.agendamcp.dpdns.org/playground) · [Quick start](#quick-start) · [SDK example](#start-with-signed-delegation) · [MCP](#connect-through-mcp) · [API reference](https://vizier.agendamcp.dpdns.org/docs) · [Threat model](docs/THREAT_MODEL.md)
-
-**Running a release agent?** Use the [Cloudflare Worker deployment pilot](docs/INTEGRATION_OFFER.md) to bind approval to one uploaded version and test that the agent cannot deploy around the operator's gateway.
-
-## See the problem it catches
-
-An agent proposes a fictional purchase within its declared spending limit, but the owner has signed no grant for it. Vizier returns `BLOCK` (`GRANT_REQUIRED`), and the action never runs.
-
-[Try the missing-grant example in the playground](https://vizier.agendamcp.dpdns.org/playground#missing-grant). Evaluation only: the playground never executes the action.
+**Running a release agent?** The [Cloudflare Worker deployment pilot](docs/INTEGRATION_OFFER.md) shows how to bind approval to one uploaded version and check that deployments go through the operator’s gateway.
 
 ## What can you control?
 
