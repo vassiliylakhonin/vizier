@@ -286,6 +286,7 @@ Statuses describe this repository's code and tests; live deployment state must b
 | Infrastructure deployment | [Adapter](packages/gated-deploy/README.md) · [Operator guide](docs/WORKER_DEPLOY_PILOT.md) |
 | Human approval by email | [Vizier + OAE worked example](docs/WORKED_EXAMPLE_VIZIER_OAE.md) |
 | Anonymous path | [Public evidence](docs/ANONYMOUS_PATH_EVIDENCE.md) |
+| Release checks | [Live first-use smoke](#development-and-contributions) · [Bundle comparison](scripts/check-deployed.mjs) |
 | REST and A2A | [API reference](https://vizier.agendamcp.dpdns.org/docs) · [OpenAPI](https://vizier.agendamcp.dpdns.org/openapi.json) · [Agent card](https://vizier.agendamcp.dpdns.org/.well-known/agent-card.json) |
 | Usage measurement and privacy | [Data collected, retention, and report access](docs/DEMAND_MEASUREMENT.md#privacy-notice) |
 | Cumulative limits and audit integrity | [Budget ceiling](docs/BUDGET_CEILING.md) · [Per-window usage bounds](docs/USAGE_LIMITS.md) · [External audit anchors](docs/AUDIT_ANCHORS.md) |
@@ -301,6 +302,13 @@ cd vizier
 npm ci
 npm run check
 ```
+
+For an existing deployment, `npm run check:live` checks the service version and
+public synthetic first-use flow without credentials. It generates marked probe
+traffic and does not execute a protected tool. It does not prove bundle parity.
+Operators with Cloudflare read access can run `npm run check:deployed` to
+compare the local bundle digest with the latest deployment stamp. A skipped or
+unstamped result is unknown, not a match.
 
 `check` runs package builds, type checks, migration checks, lint, tests, and a Worker deployment dry run. It does not publish or deploy. Python SDK checks run separately with `python -m pytest packages/python-sdk` after installing `pytest`.
 
