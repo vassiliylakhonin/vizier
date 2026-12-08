@@ -1,6 +1,6 @@
 # Demand measurement without contacting users
 
-Demand measurement is off by default. The public [API documentation](https://vizier.agendamcp.dpdns.org/docs) reports whether the hosted service has enabled it.
+Demand measurement is off by default for a new deployment. The hosted service reported `demand_measurement_privacy.enabled: true` on 8 December 2026. Read the public [API documentation](https://vizier.agendamcp.dpdns.org/docs) for the current flag. The flag indicates configuration, not that a record was written, a count was reached, or pruning ran.
 
 ## Privacy notice
 
@@ -13,20 +13,22 @@ Scheduled pruning removes dates earlier than the 35-day cutoff. The authenticate
 Within 30 days: at least **3 independent integrations** that completed
 install, a first successful guard (an `ALLOW` in the real action path) and a
 repeat on a later calendar day, and at least **2 repeat users**. Excluded:
-the maintainer's own demos, CI runs, registry probes and bots. Nothing here
-has been met or tested.
+the maintainer's own demos, CI runs, registry probes and bots. These are target
+criteria, not evidence of adoption; verify the independence of qualifying
+integrations separately.
 
 ## What can be measured today
 
 | Stage | Source now | Gap |
 | --- | --- | --- |
 | Install | npm and PyPI download counts (include mirrors, CI and bots; not users) | No way to tie a download to a caller |
-| First successful guard | `agenda_service_access` events and `/v1/insights` counts | Events carry no integration or user identity; the service uses one shared API key, so key identity cannot separate integrations |
-| Repeat on another day | none | Needs a stable pseudonymous caller key |
-| Exclude own/CI/bots | `owner_synthetic` / `service_probe` labels from User-Agent and client headers | Self-declared heuristics; trivially spoofed and miss own traffic without a marker |
+| First observed signed-grant `ALLOW` | Authenticated `/v1/insights/funnel`, when enabled | Counts verified grant issuer pseudonyms; does not establish that the caller actually executed the action or identify an install |
+| Repeat on another day | The same funnel counts signed-grant `ALLOW` on two or more distinct UTC dates per issuer pseudonym | Not available when measurement is off; anonymous and unsigned calls are excluded |
+| Exclude own/CI | Operator-configured principal ID exclusions for the funnel; `owner_synthetic` / `service_probe` labels for service events | Operator exclusions must be maintained; event labels are heuristics, not confirmed identity |
 
-So today the only honest statement is an aggregate upper bound. The
-`/v1/insights` window is 30 days and includes internal use.
+The broader `/v1/insights` window is 30 days and includes internal use. Its
+event counts must not be substituted for the signed-grant funnel, and neither
+source proves that anonymous callers are customers or that a payment settled.
 
 ## Instrumentation as built
 
