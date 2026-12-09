@@ -277,6 +277,8 @@ Statuses describe this repository's code and tests; live deployment state must b
 
 ## Documentation and packages
 
+See the [documentation map](docs/README.md) for current operating guides, design history, and dated test evidence.
+
 | Need | Reference |
 | --- | --- |
 | Authorization and owner keys | [Quickstart](docs/AUTHORIZATION_QUICKSTART.md) · [Delegation grants](docs/DELEGATION_GRANTS.md) |
