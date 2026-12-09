@@ -386,10 +386,19 @@ describe("machine-readable discovery contracts", () => {
     "package.json",
     "server.json",
     "packages/sdk/package.json",
-    "packages/mcp-proxy/package.json",
     "packages/gated-deploy/package.json",
   ])("keeps %s on the one service version", (path) => {
     expect(readJson(path).version).toBe(SERVICE_VERSION);
+  });
+
+  it("keeps an independent npm proxy release tied to its workspace lock and published SDK", () => {
+    const proxy = readJson("packages/mcp-proxy/package.json");
+    const lock = readJson("package-lock.json").packages as Record<string, Record<string, unknown>>;
+    const sdk = readJson("packages/sdk/package.json");
+
+    expect(proxy.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(lock["packages/mcp-proxy"]?.version).toBe(proxy.version);
+    expect(proxy.dependencies).toMatchObject({ "@agenda-intelligence/vizier-sdk": sdk.version });
   });
 
   it("reports the same version on every public surface", async () => {

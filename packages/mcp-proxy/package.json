@@ -1,6 +1,6 @@
 {
   "name": "@agenda-intelligence/vizier-mcp-proxy",
-  "version": "0.5.18",
+  "version": "0.5.19",
   "description": "Deterministic authorization proxy for MCP (Model Context Protocol) servers and AI agents.",
   "license": "MIT",
   "author": "Vassiliy Lakhonin",
