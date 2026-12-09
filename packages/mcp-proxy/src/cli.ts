@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { readFileSync } from "node:fs";
 import { open, readFile } from "node:fs/promises";
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -13,8 +14,12 @@ import { createMcpEnforcementProxy } from "./index.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
 
-const helpText = `
-Vizier MCP Enforcement Proxy (v0.5.11)
+function helpText(): string {
+  const manifest = z.object({ version: z.string().min(1) }).parse(
+    JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")),
+  );
+  return `
+Vizier MCP Enforcement Proxy (v${manifest.version})
 Deterministic authorization firewall for MCP servers and AI agents.
 
 Usage:
@@ -41,6 +46,7 @@ Environment Variables:
   --grant-mode required --grant-file /operator/path/grant.jws
   Grant files are read for every tool call. Never pass private signing keys.
 `;
+}
 
 const configSchema = z.strictObject({
   host: z.enum(["127.0.0.1", "localhost"]).default("127.0.0.1"),
@@ -86,7 +92,7 @@ function loadConfig(): z.infer<typeof configSchema> {
   });
 
   if (values.help) {
-    console.log(helpText);
+    console.log(helpText());
     process.exit(0);
   }
 
