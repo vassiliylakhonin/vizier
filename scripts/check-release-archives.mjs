@@ -6,7 +6,12 @@ import { join, resolve } from "node:path";
 
 const directory = resolve(process.argv[2] ?? "release-archives");
 const version = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version;
-const expected = ["sdk", "mcp-proxy", "gated-deploy"].map(name => `agenda-intelligence-vizier-${name}-${version}.tgz`).sort();
+const proxyVersion = JSON.parse(await readFile(new URL("../packages/mcp-proxy/package.json", import.meta.url), "utf8")).version;
+const expected = [
+  `agenda-intelligence-vizier-sdk-${version}.tgz`,
+  `agenda-intelligence-vizier-mcp-proxy-${proxyVersion}.tgz`,
+  `agenda-intelligence-vizier-gated-deploy-${version}.tgz`,
+].sort();
 const actual = (await readdir(directory)).filter(name => name.endsWith(".tgz")).sort();
 if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error("Unexpected release archive set");
 const installation = await mkdtemp(join(tmpdir(), "vizier-archive-install-"));
@@ -25,6 +30,8 @@ try {
   }
   const help = execFileSync(process.execPath, ["--import", denyNetwork, cli, "--help"], { encoding: "utf8", cwd: installation });
   if (!help.includes("prepare|submit|execute")) throw new Error("Installed CLI help unavailable");
+  const proxyHelp = execFileSync(process.execPath, ["--import", denyNetwork, join(installation, "node_modules/.bin/vizier-mcp-proxy"), "--help"], { encoding: "utf8", cwd: installation });
+  if (!proxyHelp.includes(`Vizier MCP Enforcement Proxy (v${proxyVersion})`)) throw new Error("Installed MCP proxy reports the wrong version");
   const policyFile = join(installation, "guard-policy.json");
   await writeFile(policyFile, JSON.stringify({tools:{write_file:{arguments:[{kind:"path",argument:"path",root:installation}]}}}));
   const policyReport = JSON.parse(execFileSync(process.execPath, ["--import", denyNetwork, join(installation, "node_modules/.bin/vizier"), "test-policy", policyFile], { encoding: "utf8", cwd: installation }));
