@@ -1,1 +1,1 @@
-{"head_hash":"020075a48335f0ac8c4b245713885fd7509ccabc2f5f6b47738f0e28934905fd","chained_rows":1065,"legacy_rows":15,"retention_anchor":null,"computed_at":"2026-12-10T23:05:54.916Z"}
+{"head_hash":"f9b703071cff97fe2ceb22c99861ea1b78729540ab2e4959f8fd7551a18f3c94","chained_rows":1043,"legacy_rows":0,"retention_anchor":{"pruned_through_hash":"8bcb7df661987d5d941109745c585f8ef9c652580623cd09c8c57dae0a9a7239","anchored_at":"2026-12-11T03:17:44.000Z"},"computed_at":"2026-12-11T15:23:02.117Z"}
