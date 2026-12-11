@@ -56,3 +56,9 @@ switched to this adapter.
 
 [Install and reproduce in your own sandbox](WORKER_DEPLOY_PILOT.md) ·
 [Request an assisted integration](INTEGRATION_OFFER.md)
+
+## Related rehearsal
+
+The [Aktau memo and version rehearsal](AKTAU_WORKER_REHEARSAL.md) adds an
+offline exercise for an operator command wrapper with no deployment ID,
+plus a sanitized record of a separate disposable-Worker check.
