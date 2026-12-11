@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { matchNewDeployment, type DeploymentHistoryRow } from "./fixtures/wrangler-history-rehearsal";
 import { SqliteExecutionJournal } from "../packages/gated-deploy/src/execution-journal";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -92,8 +94,12 @@ async function signedGrant(overrides: Partial<Parameters<typeof mintDelegationGr
   });
 }
 
-async function approvalFor(input: unknown = plan, decision = "APPROVED") {
-  const row = await client.submitHumanReview(prepareWorkerDeploymentReview(scope, input));
+function approvalFor(input: unknown = plan, decision = "APPROVED") {
+  return approveReview(prepareWorkerDeploymentReview(scope, input), decision);
+}
+
+async function approveReview(request: ReturnType<typeof prepareWorkerDeploymentReview>, decision = "APPROVED") {
+  const row = await client.submitHumanReview(request);
   const response = await handleHttpRequest(new Request(`https://vizier.test/v1/reviews/${row.id}/decision`, {
     method: "POST", headers: { Authorization: "Bearer reviewer", "Content-Type": "application/json" },
     body: JSON.stringify({ request_hash: row.request_hash, decision, reason: "Synthetic fixture operator decision" }),
@@ -778,5 +784,96 @@ describe("durable deployment execution journal", () => {
     await deployer({ journal })({ plan: { ...plan, version_id: otherVersion }, grant, approval });
     expect(journal.get(approval.id)).toBeNull();
     expect(cloud).not.toHaveBeenCalled();
+  });
+});
+
+describe("Aktau deployment rehearsal (offline)", () => {
+  const baseline: DeploymentHistoryRow = {
+    id: "882ab590-3a93-4646-822d-25997422b350",
+    versions: [{ version_id: otherVersion, percentage: 100 }],
+  };
+  const expected: DeploymentHistoryRow = {
+    id: deploymentId, versions: [{ version_id: plan.version_id, percentage: 100 }],
+  };
+  const duplicate = { ...expected, id: "b801e42d-8bd0-471b-b680-a8eeec38f26d" };
+  const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+  const goodMemo = "Synthetic Aktau memo: the borrower's historical 2022 DSCR was 2.5x.";
+  const wrongMemo = "Synthetic negative control: the project's DSCR was 2.5x.";
+
+  function memoReview(candidate: WorkerVersionPlan, memo: string) {
+    const review = prepareWorkerDeploymentReview(scope, candidate);
+    return {
+      ...review, audience: "aktau-offline-rehearsal",
+      evidence: { ...review.evidence, reviewed_memo_sha256: sha256(memo) },
+    };
+  }
+
+  it.each(["oldest first", "newest first"])(
+    "binds the approved memo and version, accepts exact history (%s), and refuses replay",
+    async order => {
+      const memoApproval = await approveReview(memoReview(plan, goodMemo));
+      const workerApproval = await approvalFor(plan);
+      let history = [baseline];
+      const simulateActivation = vi.fn(() => {
+        history = order === "oldest first" ? [baseline, expected] : [expected, baseline];
+      });
+      const localFetch: typeof fetch = async (_url, init) => {
+        expect(init?.method).toBe("POST");
+        expect(JSON.parse(init!.body as string)).toEqual({
+          strategy: "percentage", versions: [{ version_id: plan.version_id, percentage: 100 }],
+        });
+        const before = [...history];
+        simulateActivation();
+        const after = [...history];
+        const accepted = matchNewDeployment(before, after, plan.version_id);
+        if (!accepted) throw new Error("Unresolved activation; do not retry");
+        return Response.json({ success: true, errors: [], result: { ...accepted, strategy: "percentage" } });
+      };
+      const execute = deployer({ requireSignedReceipt: true, cloudflareFetch: localFetch });
+      async function run(candidate: WorkerVersionPlan, memo: string) {
+        try {
+          await client.claimHumanReview(memoReview(candidate, memo), memoApproval.id, memoApproval.token);
+        } catch {
+          return { status: "memo_review_refused" };
+        }
+        return execute({ plan: candidate, grant, approval: workerApproval });
+      }
+      expect(await run(plan, wrongMemo)).toEqual({ status: "memo_review_refused" });
+      expect(await run({ ...plan, version_id: otherVersion }, goodMemo)).toEqual({ status: "memo_review_refused" });
+      expect(simulateActivation).not.toHaveBeenCalled();
+      expect(history).toEqual([baseline]);
+      expect(await run(plan, goodMemo)).toMatchObject({ status: "deployment_created", deploymentId });
+      const confirmedHistory = [...history];
+      expect(await run(plan, goodMemo)).toEqual({ status: "memo_review_refused" });
+      expect(history).toEqual(confirmedHistory);
+      expect(simulateActivation).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  const unavailable: DeploymentHistoryRow[] | null = null;
+  const unresolved: [string, DeploymentHistoryRow[] | null][] = [
+    ["history unavailable", unavailable],
+    ["no new deployment", [baseline]],
+    ["no preserved baseline", [expected]],
+    ["duplicate history ID", [baseline, expected, expected]],
+    ["two new deployments", [baseline, expected, duplicate]],
+    ["wrong version", [baseline, { ...expected, versions: [{ version_id: otherVersion, percentage: 100 }] }]],
+    ["wrong rollout", [baseline, { ...expected, versions: [{ version_id: plan.version_id, percentage: 99 }] }]],
+    ["changed baseline", [{ ...baseline, versions: expected.versions }, expected]],
+    ["split rollout", [baseline, {
+      ...expected, versions: [{ version_id: plan.version_id, percentage: 50 }, { version_id: otherVersion, percentage: 50 }],
+    }]],
+  ];
+  it.each(unresolved)("fails closed on unresolved history: %s", async (_label, history) => {
+    const localFetch = vi.fn<typeof fetch>(async () => {
+      const accepted = history && matchNewDeployment([baseline], history, plan.version_id);
+      if (!accepted) throw new Error("Unresolved activation; do not retry");
+      return Response.json({ success: true, errors: [], result: { ...accepted, strategy: "percentage" } });
+    });
+    const execute = deployer({ requireSignedReceipt: true, cloudflareFetch: localFetch });
+    const input = { plan, grant, approval: await approvalFor(plan) };
+    expect(await execute(input)).toMatchObject({ status: "reconcile_required", execution: "unknown" });
+    expect(await execute(input)).toMatchObject({ status: "stopped", execution: "not_performed" });
+    expect(localFetch).toHaveBeenCalledTimes(1);
   });
 });
