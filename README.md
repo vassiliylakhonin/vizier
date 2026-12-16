@@ -1,4 +1,4 @@
-<!-- mcp-name: io.github.vassiliylakhonin/vizier-guard -->
+<!-- mcp-name: io.github.vassiliylakhonin/vizier -->
 
 # Vizier
 
@@ -53,6 +53,10 @@ ES256 signatures, followed by rejection of tampered receipts. This checks curren
 source. The [published-package path](docs/FIRST_BLOCK.md#published-clients) runs
 the same signed checks against the released clients, npm `0.5.18` and PyPI
 `vizier-guard 0.3.5`.
+
+The remote HTTP registry entry is `io.github.vassiliylakhonin/vizier`. The
+Python stdio connector is listed separately as
+[`io.github.vassiliylakhonin/vizier-guard`](packages/python-sdk/server.json).
 
 ### Try a signed deployment locally
 
