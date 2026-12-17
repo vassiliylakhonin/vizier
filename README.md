@@ -70,7 +70,7 @@ Vizier uses disposable signing keys to check an owner's delegation, a reviewer's
 approval of one exact Worker version, and a signed receipt. The executor stops a
 changed version, submits the approved version once to a simulated Cloudflare API,
 and stops reuse of the approval. The demo runs locally without account credentials.
-See the [deployment proof pack](docs/DEPLOY_PROOF_PACK.md) for coverage.
+See [what was approved, stopped, and actually sent](docs/DEPLOY_APPROVAL_DEMO.md) in one page, or read the [deployment proof pack](docs/DEPLOY_PROOF_PACK.md) for coverage.
 
 ### Optional: prepare a deployment review
 
