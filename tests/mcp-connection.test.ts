@@ -152,6 +152,7 @@ describe("MCP connection recovery", () => {
     type FirstCheck = ReturnType<typeof import("../src/transport/onboarding").firstMcpCheck>;
     const listing = await listed.json() as {result: {tools: [{
       description: string;
+      inputSchema: { required: string[]; examples: unknown[] };
       _meta: {"com.vizier/readiness": {first_check: FirstCheck}};
     }]}};
     const tool = listing.result.tools[0];
@@ -159,6 +160,10 @@ describe("MCP connection recovery", () => {
     expect(sample).toBeDefined();
     const [intro, example, delegation] = tool.description.split("\n\n");
     expect(intro).toContain("expect BLOCK or REVIEW");
+    expect(intro).toContain('params.name = "vizier_verify_action"');
+    expect(intro).toContain("inside params.arguments");
+    expect(tool.inputSchema.required).toEqual(["agent", "principal", "action", "authority", "context"]);
+    expect(tool.inputSchema.examples).toEqual([sample.body.params.arguments]);
     expect(example).toBe(JSON.stringify(sample.body.params.arguments));
     expect(delegation).toContain("Signed grant mode:");
     for (const [name, failure] of [
@@ -168,11 +173,12 @@ describe("MCP connection recovery", () => {
       const rejected = await handleHttpRequest(post("tools/call", { ...params, name, arguments: {} },
         { ...headers, ...(stateless ? { "Mcp-Method": "tools/call", "Mcp-Name": name } : {}) }));
       expect(rejected.status).toBe(200);
-      const rejection = await rejected.json() as {error: {code: number; data: {
+      const rejection = await rejected.json() as {error: {code: number; message: string; data: {
         tool_failure: string; issues?: {path: string[]}[];
         tool_hint: {first_check: FirstCheck; automatic_tool_retry: boolean};
       }}};
       expect(rejection.error.code).toBe(-32602);
+      expect(rejection.error.message).toContain("inside params.arguments");
       expect(rejection.error.data.tool_failure).toBe(failure);
       if (failure === "invalid_tool_arguments") {
         expect(rejection.error.data.issues).toEqual(expect.arrayContaining([
@@ -180,8 +186,12 @@ describe("MCP connection recovery", () => {
         ]));
       }
       const hint = rejection.error.data.tool_hint;
-      expect(hint.first_check).toEqual(sample);
-      expect(hint.automatic_tool_retry).toBe(false);
+      expect(hint).toMatchObject({
+        argument_location: "params.arguments",
+        required_argument_keys: tool.inputSchema.required,
+        first_check: sample,
+        automatic_tool_retry: false,
+      });
     }
     expect(sample.headers["MCP-Protocol-Version"]).toBe(expected);
     const result = await handleHttpRequest(new Request("https://vizier.example" + sample.endpoint, {
