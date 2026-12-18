@@ -228,17 +228,16 @@ Merge this into your project’s `opencode.json` or `opencode.jsonc`. This examp
         "type": "remote",
         "url": "https://vizier.agendamcp.dpdns.org/mcp",
         "oauth": false,
-        "codemode": false,
-        "protocol": "legacy"
+        "codemode": false
       }
     }
   }
 }
 ```
 
-`protocol: "legacy"` selects the session-style MCP handshake over Streamable HTTP; it does **not** switch to the old SSE transport. `codemode: false` exposes the tool directly. No credentials are needed for this evaluation-only connection.
+`codemode: false` exposes the tool directly. No credentials are needed for this evaluation-only connection. Keep OpenCode’s default `auto` protocol negotiation. To troubleshoot a session-style client specifically, set `"protocol": "legacy"` on the server entry; this changes the handshake, not the Streamable HTTP transport.
 
-From that project, run `opencode mcp list` and look for `vizier  connected`. This checks the connection without prompting a model or executing a verification call. If needed, use the session discovery command above to check which tool the server exposes (`vizier_verify_action`). The optional SSE `GET /mcp` receives 405; MCP requests still use POST.
+From that project, run `opencode mcp list` and look for `vizier  connected`. This checks the connection without prompting a model or executing a verification call. If needed, use the session discovery command above to check which tool the server exposes (`vizier_verify_action`). On the session-style connection, the optional SSE `GET /mcp` receives 405; MCP requests still use POST.
 
 <details>
 <summary>Configuration for a stdio-only MCP client</summary>
