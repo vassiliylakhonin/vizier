@@ -1,7 +1,8 @@
 import { Vizier } from "../packages/sdk/src/index";
 import { readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { webcrypto } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
+import { join } from "node:path";
 import type { D1Database } from "@cloudflare/workers-types";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { handleHttpRequest } from "../src/transport/http";
@@ -202,6 +203,39 @@ describe("synthetic bank control rehearsal", () => {
       expect(approved.status).toBe("APPROVED");
       await expect(dispatch(proposed, approved)).rejects.toThrow("already claimed");
       expect(executor).toHaveBeenCalledTimes(1);
+      const acceptanceDir = process.env.VIZIER_AGENDA_EFFECT_DIR;
+      if (acceptanceDir) {
+        // Expected values come from the approved fixture; observed values come
+        // from the posted table, not the claim or the executor acknowledgement.
+        const scope = { operation_id: approved.id, effect_kind: "simulated_adjustment_posted", target_ref: "synthetic-sqlite:posted" };
+        const digest = (draftRef: string) => createHash("sha256").update(draftRef, "utf8").digest("hex");
+        const expectation = {
+          schema: "agenda.effect-expectation.v1", scope,
+          expected_effect: "exactly_one", effect_fingerprint: digest(action.draft_ref),
+        };
+        const actual = system.prepare("SELECT review_id, draft_ref FROM posted WHERE review_id = ?").all(approved.id);
+        const records = actual.map((row) => {
+          if (typeof row.review_id !== "string" || typeof row.draft_ref !== "string") {
+            throw new Error("Unexpected fixture ledger row");
+          }
+          return {
+            record_id: row.review_id,
+            operation_id: row.review_id,
+            effect_kind: "simulated_adjustment_posted",
+            target_ref: "synthetic-sqlite:posted",
+            effect_fingerprint: digest(row.draft_ref),
+          };
+        });
+        const observation = {
+          schema: "agenda.effect-observation.v1", scope, status: "complete", records,
+        };
+        const wrong = { ...expectation, effect_fingerprint: digest("different-fixture-entry") };
+        for (const [name, value] of [
+          ["expected.json", expectation], ["observed.json", observation], ["wrong-expected.json", wrong],
+        ] as const) {
+          writeFileSync(join(acceptanceDir, name), JSON.stringify(value, null, 2) + "\n", { flag: "wx" });
+        }
+      }
       const exportPath = process.env.VIZIER_SYNTHETIC_EVIDENCE_PATH;
       if (exportPath && claim && ledgerEntry) {
         writeFileSync(exportPath, JSON.stringify({

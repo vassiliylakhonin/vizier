@@ -39,6 +39,39 @@ jobs:
       - name: First signed Worker deployment (simulated cloud)
         run: npm run demo:signed-deploy
       - run: npm run check
+      - name: Export one actual synthetic ledger observation
+        env:
+          VIZIER_AGENDA_EFFECT_DIR: ${{ runner.temp }}/vizier-effect
+        run: |
+          mkdir -p "$VIZIER_AGENDA_EFFECT_DIR"
+          npm test -- tests/human-reviews.test.ts -t 'synthetic bank control rehearsal'
+      - id: effect-acceptance
+        name: Agenda effect acceptance (separate project, matching record)
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        with:
+          expectation: ${{ runner.temp }}/vizier-effect/expected.json
+          observation: ${{ runner.temp }}/vizier-effect/observed.json
+      - id: effect-mismatch
+        name: Agenda effect acceptance (reject mismatched expected value)
+        continue-on-error: true
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        with:
+          expectation: ${{ runner.temp }}/vizier-effect/wrong-expected.json
+          observation: ${{ runner.temp }}/vizier-effect/observed.json
+      - name: Assert independent acceptance and rejection
+        env:
+          POSITIVE_RESULT: ${{ steps.effect-acceptance.outputs.result }}
+          NEGATIVE_RESULT: ${{ steps.effect-mismatch.outputs.result }}
+          NEGATIVE_OUTCOME: ${{ steps.effect-mismatch.outcome }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          assert json.loads(os.environ["POSITIVE_RESULT"])["outcome"] == "one_effect_matches_supplied_expectation"
+          assert os.environ["NEGATIVE_OUTCOME"] == "failure"
+          negative = json.loads(os.environ["NEGATIVE_RESULT"])
+          assert negative["outcome"] == "review_required"
+          assert negative["findings"] == ["record_effect_mismatch"]
+          PY
       - name: Deployment boundary proof pack (simulated cloud)
         run: node scripts/deploy-proof-pack.mjs
       - name: Verify installable release archives
