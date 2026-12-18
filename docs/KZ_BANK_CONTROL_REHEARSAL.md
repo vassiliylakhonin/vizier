@@ -29,3 +29,13 @@ the corresponding review ID and the posted operation reference (the synthetic
 draft reference in this fixture). Join the two on `review_id`, not on the status.
 The identifier varies per run. The envelope contains no reviewer token,
 credential or signing key, is not signed, and does not prove real-world posting.
+
+### Separate signed-delegation checks
+
+Run `npm test -- tests/grants-http.test.ts tests/grants.test.ts tests/grant-lifecycle.test.ts tests/human-reviews.test.ts`.
+The SDK/HTTP regression uses a vendor agent with an owner distinct from the
+client principal. It verifies a client-signed grant and rejects an amount
+outside signed scope. The grant tests cover expiry and revocation separately;
+the human-review tests cover exact request binding independently. These are
+not a single grant + approval + ledger transaction and do not establish
+atomic grant revalidation at the point of executing a bank operation.
