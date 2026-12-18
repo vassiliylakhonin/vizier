@@ -115,6 +115,9 @@ try {
     "served MCP manifest matches server.json",
     served.body.name === manifest.name &&
       served.body.version === expectedVersion &&
+      served.body.repository?.url === manifest.repository.url &&
+      served.body.repository?.source === manifest.repository.source &&
+      served.body.repository?.id === manifest.repository.id &&
       served.body.remotes?.[0]?.url === `${ORIGIN}/mcp`,
   );
 
