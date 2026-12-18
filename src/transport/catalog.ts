@@ -116,6 +116,11 @@ export function createMcpServerManifest(
       },
     ],
     version: SERVICE_VERSION,
+    repository: {
+      url: "https://github.com/vassiliylakhonin/vizier",
+      source: "github",
+      id: "1331785422",
+    },
     websiteUrl: `${origin}/docs`,
     remotes: [
       {

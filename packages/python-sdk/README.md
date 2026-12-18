@@ -95,7 +95,7 @@ Start with the [local TypeScript + Python walkthrough](../../docs/FIRST_BLOCK.md
 It needs no production credential, runs a real local Worker, and checks that an
 unsigned request hash or a signed receipt cannot be tampered with undetected.
 It never calls a protected tool. The published-client path runs signed-receipt
-verification against the previous PyPI release `0.3.4` and the current source path.
+verification against PyPI `0.3.5`; the separate source run checks the current checkout.
 
 ### Before connecting a real tool
 
@@ -106,7 +106,7 @@ Use `VizierClient.verify()` or `check(..., grant=...)` with the exact signed
 authority after [operator setup](../../docs/DELEGATION_GRANTS.md).
 
 The decorator and framework examples below illustrate policy wiring. In
-published version `0.3.4`, `vizier_guard`,
+published versions `0.3.4` and later, `vizier_guard`,
 `VizierLangChainToolGuard` and `VizierCrewAIToolGuard` take `grant=` (a signed
 grant string, or a callable that receives the call arguments) and forward it to
 the service. The grant comes from your configuration, never from the tool's own

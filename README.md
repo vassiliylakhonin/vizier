@@ -1,10 +1,10 @@
-<!-- mcp-name: io.github.vassiliylakhonin/vizier-guard -->
+<!-- mcp-name: io.github.vassiliylakhonin/vizier -->
 
 # Vizier
 
-**Check what an AI agent is allowed to do before a tool runs. No LLM makes the authorization decision.**
+**Signed authorization for AI agent tool calls.** Check what an agent is allowed to do before its tool runs; no LLM makes the authorization decision.
 
-[**Try a blocked action in the playground**](https://vizier.agendamcp.dpdns.org/playground#missing-grant) · [**Run the local demo**](#quick-start) · [**Protect an MCP tool**](#enforce-authorization-on-your-own-mcp-tools)
+[**Try a blocked action in the playground**](https://vizier.agendamcp.dpdns.org/playground#missing-grant) · [**Run the local demo**](#quick-start) · [**Protect an MCP tool**](#enforce-authorization-on-your-own-mcp-tools) · [**Connect OpenCode V2**](#opencode-v2)
 
 Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring permissions** and deterministic policies. It returns `ALLOW`, `BLOCK`, or `REVIEW` with a receipt tied to the exact request. A trusted guard enforces the decision; Vizier does not execute the action.
 
@@ -15,7 +15,7 @@ Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring pe
 [![Release](https://img.shields.io/github/v/release/vassiliylakhonin/vizier)](https://github.com/vassiliylakhonin/vizier/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[TypeScript and Python demo](docs/FIRST_BLOCK.md) · [Signed delegation](#start-with-signed-delegation) · [API reference](https://vizier.agendamcp.dpdns.org/docs) · [Threat model](docs/THREAT_MODEL.md)
+[TypeScript and Python demo](docs/FIRST_BLOCK.md) · [LangGraph before-action acceptance](docs/LANGGRAPH_BEFORE_ACTION.md) · [Signed delegation](#start-with-signed-delegation) · [API reference](https://vizier.agendamcp.dpdns.org/docs) · [Threat model](docs/THREAT_MODEL.md) · [Incident triage worksheet](docs/INCIDENT_TRIAGE.md)
 
 **Running a release agent?** The [Cloudflare Worker deployment pilot](docs/INTEGRATION_OFFER.md) shows how to bind approval to one uploaded version and check that deployments go through the operator’s gateway.
 
@@ -28,6 +28,8 @@ Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring pe
 | Versioned JSON schemas | Backward compatibility and packaged mirrors, with ADR citations | [Check schema changes](docs/ADR_DIFF.md) |
 | Cloudflare Worker deployments | Human approval of one uploaded version, promoted to 100% traffic | [Pilot acceptance cases](docs/WORKER_DEPLOY_PILOT.md#acceptance-record-for-one-external-workflow) |
 | Sensitive operations | An explicit human-review step bound to the proposed action | [Review helpers](packages/sdk/README.md#explicit-human-reviews) |
+
+**After-action acceptance:** The synthetic review CI also exports actual fixture SQLite rows to the [Agenda effect acceptance GitHub Action](https://github.com/vassiliylakhonin/agenda-intelligence-md/tree/main/.github/actions/effect-acceptance). The separate checker compares expected and observed effects; it must accept the matching record and reject a deliberately mismatched expected value. This is not proof of real-world execution or a production audit.
 
 **An API key identifies the integration. A signed grant carries the owner's permission.** Keep the private signing key and protected tool credentials outside the agent's control.
 
@@ -53,6 +55,10 @@ ES256 signatures, followed by rejection of tampered receipts. This checks curren
 source. The [published-package path](docs/FIRST_BLOCK.md#published-clients) runs
 the same signed checks against the released clients, npm `0.5.18` and PyPI
 `vizier-guard 0.3.5`.
+
+The remote HTTP registry entry is `io.github.vassiliylakhonin/vizier`. The
+Python stdio connector is listed separately as
+[`io.github.vassiliylakhonin/vizier-guard`](packages/python-sdk/server.json).
 
 ### Try a signed deployment locally
 
@@ -211,6 +217,30 @@ To get a first evaluation receipt, add `--verify-sample` to either command. The 
 node examples/mcp-connect.ts --profile session --verify-sample
 ```
 
+#### OpenCode V2
+
+Merge this into your project’s `opencode.json` or `opencode.jsonc`. This example uses OpenCode's native [remote Streamable HTTP transport](https://opencode.ai/docs/mcp-servers/#remote), not a legacy SSE adapter.
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "vizier": {
+        "type": "remote",
+        "url": "https://vizier.agendamcp.dpdns.org/mcp",
+        "oauth": false,
+        "codemode": false
+      }
+    }
+  }
+}
+```
+
+`codemode: false` exposes the tool directly. No credentials are needed for this evaluation-only connection. Keep OpenCode’s default `auto` protocol negotiation. To troubleshoot a session-style client specifically, set `"protocol": "legacy"` on the server entry; this changes the handshake, not the Streamable HTTP transport.
+
+From that project, run `opencode mcp list` and look for `vizier  connected`. This checks the connection without prompting a model or executing a verification call. If needed, use the session discovery command above to check which tool the server exposes (`vizier_verify_action`). On the session-style connection, the optional SSE `GET /mcp` receives 405; MCP requests still use POST.
+
 <details>
 <summary>Configuration for a stdio-only MCP client</summary>
 
@@ -258,6 +288,8 @@ See the [threat model](docs/THREAT_MODEL.md) and [security review](docs/SECURITY
 The [maintainer's Worker deployment demo](docs/WORKER_DEPLOY_DEMO.md) records eight scenarios, including changed versions, out-of-scope targets, expired grants, missing approval, and replay. The report includes a [sanitized trace](docs/worker-deploy-live-demo-2026-10-13.json) and explains its limitations. It is owner-run testing, not independent customer adoption.
 
 The [deployment proof pack](docs/DEPLOY_PROOF_PACK.md) tests both obligations of human approval on identical state: a rejection leaves no cloud effect, and an approval's completion is witnessed. A 2026 audit found both halves failing in popular stacks, with approved actions dropped and rejected actions executed ([arXiv:2611.19237](https://arxiv.org/abs/2611.19237); one preprint, measured on other stacks, not this one).
+
+For an independent view of the hosted A2A surface, see the [Vizier record on A2A Registry](https://a2aregistry.org/agents/54e9c412-c8ed-448e-8b9f-bd5b200db009/) for its observed task and reachability checks. Those checks are not a security audit or evidence of enforcement in your integration. Try the [synthetic missing-grant example](https://vizier.agendamcp.dpdns.org/playground#missing-grant) to see the expected `BLOCK` decision without executing an external action.
 
 ## Authorization requirements coverage
 
