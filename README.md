@@ -29,6 +29,8 @@ Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring pe
 | Cloudflare Worker deployments | Human approval of one uploaded version, promoted to 100% traffic | [Pilot acceptance cases](docs/WORKER_DEPLOY_PILOT.md#acceptance-record-for-one-external-workflow) |
 | Sensitive operations | An explicit human-review step bound to the proposed action | [Review helpers](packages/sdk/README.md#explicit-human-reviews) |
 
+**After-action acceptance:** The synthetic review CI also exports actual fixture SQLite rows to the [Agenda effect acceptance GitHub Action](https://github.com/vassiliylakhonin/agenda-intelligence-md/tree/main/.github/actions/effect-acceptance). The separate checker compares expected and observed effects; it must accept the matching record and reject a deliberately mismatched expected value. This is not proof of real-world execution or a production audit.
+
 **An API key identifies the integration. A signed grant carries the owner's permission.** Keep the private signing key and protected tool credentials outside the agent's control.
 
 ## Quick start
