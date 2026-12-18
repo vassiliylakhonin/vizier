@@ -287,6 +287,8 @@ The [maintainer's Worker deployment demo](docs/WORKER_DEPLOY_DEMO.md) records ei
 
 The [deployment proof pack](docs/DEPLOY_PROOF_PACK.md) tests both obligations of human approval on identical state: a rejection leaves no cloud effect, and an approval's completion is witnessed. A 2026 audit found both halves failing in popular stacks, with approved actions dropped and rejected actions executed ([arXiv:2611.19237](https://arxiv.org/abs/2611.19237); one preprint, measured on other stacks, not this one).
 
+For an independent view of the hosted A2A surface, see the [Vizier record on A2A Registry](https://a2aregistry.org/agents/54e9c412-c8ed-448e-8b9f-bd5b200db009/) for its observed task and reachability checks. Those checks are not a security audit or evidence of enforcement in your integration. Try the [synthetic missing-grant example](https://vizier.agendamcp.dpdns.org/playground#missing-grant) to see the expected `BLOCK` decision without executing an external action.
+
 ## Authorization requirements coverage
 
 A 2026 review of authorization architectures for tool-using agents ([arXiv:2609.15906](https://arxiv.org/abs/2609.15906), 89 sources) defines seven structural requirements for agent authorization. Where Vizier stands against them, mapped to code:
