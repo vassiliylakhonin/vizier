@@ -1,5 +1,5 @@
 import { Vizier } from "../packages/sdk/src/index";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { webcrypto } from "node:crypto";
 import type { D1Database } from "@cloudflare/workers-types";
@@ -169,10 +169,12 @@ describe("synthetic bank control rehearsal", () => {
         system.prepare("INSERT INTO posted VALUES (?, ?)").run(id, proposed.action.draft_ref);
         throw new Error("Synthetic acknowledgement lost after posting");
       });
+      let claim: Awaited<ReturnType<Vizier["claimHumanReview"]>> | undefined;
       async function dispatch(item: typeof proposed, review: Review) {
         if (stopped || item.action.type !== action.type) throw new Error("Local policy blocks operation");
         const claimed = await client.claimHumanReview(item, review.id, review.token);
         if (claimed.status !== "CONSUMED" || stopped) throw new Error("Dispatch blocked");
+        claim = claimed;
         executor(review.id);
       }
       async function review(decision: "APPROVED" | "REJECTED") {
@@ -194,9 +196,33 @@ describe("synthetic bank control rehearsal", () => {
 
       stopped = false;
       await expect(dispatch(proposed, approved)).rejects.toThrow("acknowledgement lost");
-      expect(system.prepare("SELECT * FROM posted WHERE review_id = ?").get(approved.id)).toMatchObject({ draft_ref: action.draft_ref });
+      const ledgerEntry = system.prepare("SELECT review_id, draft_ref FROM posted WHERE review_id = ?").get(approved.id);
+      expect(ledgerEntry).toMatchObject({ review_id: approved.id, draft_ref: action.draft_ref });
+      expect(claim).toMatchObject({ status: "CONSUMED", execution: "not_performed" });
+      expect(approved.status).toBe("APPROVED");
       await expect(dispatch(proposed, approved)).rejects.toThrow("already claimed");
       expect(executor).toHaveBeenCalledTimes(1);
+      const exportPath = process.env.VIZIER_SYNTHETIC_EVIDENCE_PATH;
+      if (exportPath && claim && ledgerEntry) {
+        writeFileSync(exportPath, JSON.stringify({
+          schema: "vizier.synthetic-bank-evidence.v1",
+          synthetic: true,
+          trace: {
+            review_id: approved.id,
+            request_hash: approved.request_hash,
+            approval_status: approved.status,
+            claim_status: claim.status,
+            claim_execution: claim.execution,
+            executor_acknowledgement: "lost",
+          },
+          system_of_record: {
+            source: "synthetic_sqlite",
+            observation: "posted",
+            review_id: ledgerEntry.review_id,
+            operation_id: ledgerEntry.draft_ref,
+          },
+        }, null, 2) + "\n", { flag: "wx" });
+      }
     } finally {
       system.close();
     }
