@@ -258,6 +258,7 @@ describe("MCP 2026-07-28 Streamable HTTP", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Allow")).toBe("GET, HEAD, POST, OPTIONS");
     expect(response.headers.get("Accept-Post")).toBe("application/json");
+    expect(response.headers.get("Vary")).toBe("Accept");
     await expect(response.json()).resolves.toMatchObject({
       liveness: "ok",
       supports_sse_get: false,
@@ -269,7 +270,53 @@ describe("MCP 2026-07-28 Streamable HTTP", () => {
       new Request("https://vizier.example/mcp", { method: "HEAD" }),
     );
     expect(head.status).toBe(200);
+    expect(head.headers.get("Vary")).toBe("Accept");
     expect(await head.text()).toBe("");
+  });
+
+  it.each([
+    ["/mcp?codemode=false", "text/event-stream"],
+    ["/mcp", "application/json, text/event-stream"],
+    ["/mcp", "application/json, TEXT/EVENT-STREAM; q=0.5"],
+  ])("declines a Streamable HTTP GET to %s with Accept %s", async (path, accept) => {
+    const response = await handleHttpRequest(
+      new Request(`https://vizier.example${path}`, { headers: { Accept: accept } }),
+    );
+
+    expect(response.status).toBe(405);
+    expect(response.headers.get("Allow")).toBe("HEAD, POST, OPTIONS");
+    expect(response.headers.get("Vary")).toBe("Accept");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).toBe("");
+  });
+
+  it.each([
+    "application/json",
+    "*/*",
+    "application/json, text/event-stream;q=0.000",
+    'application/json; example="x,text/event-stream,y"',
+  ])("retains JSON discovery with Accept %s", async (accept) => {
+    const response = await handleHttpRequest(
+      new Request("https://vizier.example/mcp?codemode=false", { headers: { Accept: accept } }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Vary")).toBe("Accept");
+    await expect(response.json()).resolves.toMatchObject({
+      supports_sse_get: false,
+      invocation: { method: "POST" },
+    });
+  });
+
+  it("keeps well-known discovery available without treating it as an SSE endpoint", async () => {
+    const response = await handleHttpRequest(
+      new Request("https://vizier.example/.well-known/mcp-probing.json", {
+        headers: { Accept: "application/json, text/event-stream" },
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ supports_sse_get: false });
   });
 });
 
