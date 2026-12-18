@@ -65,6 +65,11 @@ const toolInputSchema = z.toJSONSchema(verificationRequestSchema, {
   unrepresentable: "any",
 });
 
+// This list is derived from the same schema that enforces the call.
+const requiredToolArguments = toolInputSchema.required ?? [];
+const argumentLocation = "params.arguments";
+const argumentPlacement = `Put ${requiredToolArguments.join(", ")} inside ${argumentLocation}.`;
+
 const verifyTool = Object.freeze({
   name: "vizier_verify_action",
   title: "Verify Agent Action",
@@ -85,8 +90,10 @@ function verifyToolForOptions(options: TransportOptions, stateless: boolean, rev
   const readiness = grantReadiness(options);
   return {
     ...verifyTool,
+    // Clients that don't surface _meta can still find the valid shape here.
+    inputSchema: { ...verifyTool.inputSchema, examples: [readiness.example_arguments] },
     description: [
-      `${verifyTool.description} For your first check, pass the synthetic arguments below without a Bearer token and expect BLOCK or REVIEW. Use this sample for evaluation only.`,
+      `${verifyTool.description} Use params.name = "${verifyTool.name}". ${argumentPlacement} For your first check, pass the synthetic arguments below without a Bearer token and expect BLOCK or REVIEW. Use this sample for evaluation only.`,
       JSON.stringify(readiness.example_arguments),
       grantInstructions(options),
     ].join("\n\n"),
@@ -274,6 +281,8 @@ function toolRecovery(request: Request, params: Record<string, unknown>) {
   const revision = request.headers.get("MCP-Protocol-Version");
   return {
     ...toolDiscoveryHint(stateless, [verifyTool.name], revision),
+    argument_location: argumentLocation,
+    required_argument_keys: requiredToolArguments,
     first_check: firstMcpCheck(stateless, revision),
   };
 }
@@ -315,7 +324,7 @@ async function runVerifyTool(
     };
   }
   if (params.name !== verifyTool.name) {
-    return { kind: "error", code: -32602, status: 200, message: "Unknown tool name. Use vizier_verify_action.",
+    return { kind: "error", code: -32602, status: 200, message: `Unknown tool name. Set params.name to "${verifyTool.name}". ${argumentPlacement}`,
       failure: "unknown_tool", data: { tool_hint: toolRecovery(request, params) } };
   }
   const parsed = verificationRequestSchema.safeParse(params.arguments);
@@ -324,7 +333,7 @@ async function runVerifyTool(
       kind: "error",
       code: -32602,
       status: 200,
-      message: "Tool arguments failed validation.",
+      message: `Tool arguments failed validation. ${argumentPlacement} See error.data.issues for the fields to fix, or error.data.tool_hint.first_check for the synthetic example.`,
       failure: "invalid_tool_arguments",
       data: {
         issues: parsed.error.issues.map((issue) => ({

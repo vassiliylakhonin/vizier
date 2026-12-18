@@ -82,7 +82,7 @@ export async function connectMcp(origin: string, profile: Profile, options: Opti
   const send = async (path: string, body?: Record<string, unknown>, extra: Record<string, string> = {}) => {
     const response = await request(`${base.origin}${path}`, {
       method: body ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(10_000),
-      headers: { Accept: "application/json, text/event-stream", ...owner,
+      headers: { Accept: body ? "application/json, text/event-stream" : "application/json", ...owner,
         ...(body ? { "Content-Type": "application/json" } : {}), ...extra },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
