@@ -97,7 +97,7 @@ async function verify(
 }
 
 describe("delegation grants over HTTP", () => {
-  it("authorizes through the SDK against a locally verified owner-signed grant", async () => {
+  it("authorizes a vendor agent using its distinct client’s signed scope", async () => {
     const grant = await mintViaCli({ iss: "acme-corp", sub: "procurement-agent-01", authority: AUTHORITY });
     const client = new Vizier({
       baseUrl: "https://vizier.example", apiKey: TEST_API_KEY,
@@ -107,9 +107,14 @@ describe("delegation grants over HTTP", () => {
         signedGrantModeSource: "required",
       }),
     });
-    const result = await client.authorize(body({ grant }) as unknown as VerificationRequest);
+    const request = body({ grant, agent: { id: "procurement-agent-01", owner: "synthetic-vendor" } }) as unknown as VerificationRequest;
+    const result = await client.authorize(request);
     expect(result.decision).toBe("ALLOW");
     expect(result.receipt.authority_provenance).toBe("principal_signed");
+    await expect(client.authorize({
+      ...request,
+      action: { ...request.action, parameters: { amount: 10_001, currency: "USD" } },
+    })).rejects.toThrow("Authorization was not established");
   });
 
   it("accepts a grant minted by the operator CLI", async () => {
