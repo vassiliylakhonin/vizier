@@ -1,7 +1,8 @@
 import { Vizier } from "../packages/sdk/src/index";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { webcrypto } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
+import { join } from "node:path";
 import type { D1Database } from "@cloudflare/workers-types";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { handleHttpRequest } from "../src/transport/http";
@@ -153,5 +154,111 @@ describe("durable human reviews", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(html).not.toMatch(/innerHTML|localStorage|sessionStorage/);
     expect(html).toContain("content.textContent=JSON.stringify");
+  });
+});
+
+describe("synthetic bank control rehearsal", () => {
+  it("binds review to a simulated operation and reconciles a lost acknowledgement", async () => {
+    const system = new DatabaseSync(":memory:");
+    try {
+      system.exec("CREATE TABLE posted (review_id TEXT PRIMARY KEY, draft_ref TEXT NOT NULL)");
+      const action = { type: "post_simulated_adjustment", draft_ref: "synthetic-entry-01" };
+      const proposed = { ...submission, audience: "synthetic-bank-executor", action, evidence: { synthetic: true }, escalation_reason: "Synthetic adjustment requires a reviewer" };
+      const client = new Vizier({ baseUrl: "https://vizier.test", apiKey: "integration", fetch: async (input, init) => handleHttpRequest(new Request(input, init), options) });
+      let stopped = false;
+      const executor = vi.fn((id: string) => {
+        system.prepare("INSERT INTO posted VALUES (?, ?)").run(id, proposed.action.draft_ref);
+        throw new Error("Synthetic acknowledgement lost after posting");
+      });
+      let claim: Awaited<ReturnType<Vizier["claimHumanReview"]>> | undefined;
+      async function dispatch(item: typeof proposed, review: Review) {
+        if (stopped || item.action.type !== action.type) throw new Error("Local policy blocks operation");
+        const claimed = await client.claimHumanReview(item, review.id, review.token);
+        if (claimed.status !== "CONSUMED" || stopped) throw new Error("Dispatch blocked");
+        claim = claimed;
+        executor(review.id);
+      }
+      async function review(decision: "APPROVED" | "REJECTED") {
+        const row = await client.submitHumanReview(proposed);
+        const response = await call(`/v1/reviews/${row.id}/decision`, { request_hash: row.request_hash, decision, reason: "Synthetic reviewer decision" }, "reviewer");
+        expect(response.status).toBe(200);
+        return await response.json() as Review;
+      }
+
+      const rejected = await review("REJECTED");
+      await expect(dispatch(proposed, rejected)).rejects.toThrow();
+      const approved = await review("APPROVED");
+      await expect(dispatch({ ...proposed, action: { ...action, type: "unlisted" } }, approved)).rejects.toThrow("Local policy");
+      await expect(dispatch({ ...proposed, action: { ...action, draft_ref: "changed-entry" } }, approved)).rejects.toThrow("not bound");
+      stopped = true;
+      await expect(dispatch(proposed, approved)).rejects.toThrow("Local policy");
+      expect(executor).not.toHaveBeenCalled();
+      expect(system.prepare("SELECT * FROM posted").all()).toEqual([]);
+
+      stopped = false;
+      await expect(dispatch(proposed, approved)).rejects.toThrow("acknowledgement lost");
+      const ledgerEntry = system.prepare("SELECT review_id, draft_ref FROM posted WHERE review_id = ?").get(approved.id);
+      expect(ledgerEntry).toMatchObject({ review_id: approved.id, draft_ref: action.draft_ref });
+      expect(claim).toMatchObject({ status: "CONSUMED", execution: "not_performed" });
+      expect(approved.status).toBe("APPROVED");
+      await expect(dispatch(proposed, approved)).rejects.toThrow("already claimed");
+      expect(executor).toHaveBeenCalledTimes(1);
+      const acceptanceDir = process.env.VIZIER_AGENDA_EFFECT_DIR;
+      if (acceptanceDir) {
+        // Expected values come from the approved fixture; observed values come
+        // from the posted table, not the claim or the executor acknowledgement.
+        const scope = { operation_id: approved.id, effect_kind: "simulated_adjustment_posted", target_ref: "synthetic-sqlite:posted" };
+        const digest = (draftRef: string) => createHash("sha256").update(draftRef, "utf8").digest("hex");
+        const expectation = {
+          schema: "agenda.effect-expectation.v1", scope,
+          expected_effect: "exactly_one", effect_fingerprint: digest(action.draft_ref),
+        };
+        const actual = system.prepare("SELECT review_id, draft_ref FROM posted WHERE review_id = ?").all(approved.id);
+        const records = actual.map((row) => {
+          if (typeof row.review_id !== "string" || typeof row.draft_ref !== "string") {
+            throw new Error("Unexpected fixture ledger row");
+          }
+          return {
+            record_id: row.review_id,
+            operation_id: row.review_id,
+            effect_kind: "simulated_adjustment_posted",
+            target_ref: "synthetic-sqlite:posted",
+            effect_fingerprint: digest(row.draft_ref),
+          };
+        });
+        const observation = {
+          schema: "agenda.effect-observation.v1", scope, status: "complete", records,
+        };
+        const wrong = { ...expectation, effect_fingerprint: digest("different-fixture-entry") };
+        for (const [name, value] of [
+          ["expected.json", expectation], ["observed.json", observation], ["wrong-expected.json", wrong],
+        ] as const) {
+          writeFileSync(join(acceptanceDir, name), JSON.stringify(value, null, 2) + "\n", { flag: "wx" });
+        }
+      }
+      const exportPath = process.env.VIZIER_SYNTHETIC_EVIDENCE_PATH;
+      if (exportPath && claim && ledgerEntry) {
+        writeFileSync(exportPath, JSON.stringify({
+          schema: "vizier.synthetic-bank-evidence.v1",
+          synthetic: true,
+          trace: {
+            review_id: approved.id,
+            request_hash: approved.request_hash,
+            approval_status: approved.status,
+            claim_status: claim.status,
+            claim_execution: claim.execution,
+            executor_acknowledgement: "lost",
+          },
+          system_of_record: {
+            source: "synthetic_sqlite",
+            observation: "posted",
+            review_id: ledgerEntry.review_id,
+            operation_id: ledgerEntry.draft_ref,
+          },
+        }, null, 2) + "\n", { flag: "wx" });
+      }
+    } finally {
+      system.close();
+    }
   });
 });

@@ -115,6 +115,9 @@ try {
     "served MCP manifest matches server.json",
     served.body.name === manifest.name &&
       served.body.version === expectedVersion &&
+      served.body.repository?.url === manifest.repository.url &&
+      served.body.repository?.source === manifest.repository.source &&
+      served.body.repository?.id === manifest.repository.id &&
       served.body.remotes?.[0]?.url === `${ORIGIN}/mcp`,
   );
 
@@ -126,6 +129,15 @@ try {
       guide?.recommended_profile === "session" && guide?.recommended_protocol_version === SESSION_VERSION &&
       guide?.automatic_retry === false && guide?.recovery_requests?.length === 2 &&
       JSON.stringify(guide) === JSON.stringify(probing.body.connection_guide));
+
+  const sseGet = await fetch(`${ORIGIN}/mcp?codemode=false`, {
+    headers: { ...OWNER_HEADERS, Accept: "text/event-stream" },
+  });
+  check("MCP GET rejects unsupported SSE without affecting JSON discovery",
+    sseGet.status === 405 && sseGet.headers.get("Allow")?.split(/\s*,\s*/).includes("POST") &&
+      sseGet.headers.get("Vary")?.toLowerCase().split(/\s*,\s*/).includes("accept") &&
+      (await sseGet.text()) === "",
+    sseGet.status);
 
   // Session profile: the handshake every shipping client opens with.
   const initialized = await mcp({
