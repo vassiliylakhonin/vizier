@@ -155,3 +155,50 @@ describe("durable human reviews", () => {
     expect(html).toContain("content.textContent=JSON.stringify");
   });
 });
+
+describe("synthetic bank control rehearsal", () => {
+  it("binds review to a simulated operation and reconciles a lost acknowledgement", async () => {
+    const system = new DatabaseSync(":memory:");
+    try {
+      system.exec("CREATE TABLE posted (review_id TEXT PRIMARY KEY, draft_ref TEXT NOT NULL)");
+      const action = { type: "post_simulated_adjustment", draft_ref: "synthetic-entry-01" };
+      const proposed = { ...submission, audience: "synthetic-bank-executor", action, evidence: { synthetic: true }, escalation_reason: "Synthetic adjustment requires a reviewer" };
+      const client = new Vizier({ baseUrl: "https://vizier.test", apiKey: "integration", fetch: async (input, init) => handleHttpRequest(new Request(input, init), options) });
+      let stopped = false;
+      const executor = vi.fn((id: string) => {
+        system.prepare("INSERT INTO posted VALUES (?, ?)").run(id, proposed.action.draft_ref);
+        throw new Error("Synthetic acknowledgement lost after posting");
+      });
+      async function dispatch(item: typeof proposed, review: Review) {
+        if (stopped || item.action.type !== action.type) throw new Error("Local policy blocks operation");
+        const claimed = await client.claimHumanReview(item, review.id, review.token);
+        if (claimed.status !== "CONSUMED" || stopped) throw new Error("Dispatch blocked");
+        executor(review.id);
+      }
+      async function review(decision: "APPROVED" | "REJECTED") {
+        const row = await client.submitHumanReview(proposed);
+        const response = await call(`/v1/reviews/${row.id}/decision`, { request_hash: row.request_hash, decision, reason: "Synthetic reviewer decision" }, "reviewer");
+        expect(response.status).toBe(200);
+        return await response.json() as Review;
+      }
+
+      const rejected = await review("REJECTED");
+      await expect(dispatch(proposed, rejected)).rejects.toThrow();
+      const approved = await review("APPROVED");
+      await expect(dispatch({ ...proposed, action: { ...action, type: "unlisted" } }, approved)).rejects.toThrow("Local policy");
+      await expect(dispatch({ ...proposed, action: { ...action, draft_ref: "changed-entry" } }, approved)).rejects.toThrow("not bound");
+      stopped = true;
+      await expect(dispatch(proposed, approved)).rejects.toThrow("Local policy");
+      expect(executor).not.toHaveBeenCalled();
+      expect(system.prepare("SELECT * FROM posted").all()).toEqual([]);
+
+      stopped = false;
+      await expect(dispatch(proposed, approved)).rejects.toThrow("acknowledgement lost");
+      expect(system.prepare("SELECT * FROM posted WHERE review_id = ?").get(approved.id)).toMatchObject({ draft_ref: action.draft_ref });
+      await expect(dispatch(proposed, approved)).rejects.toThrow("already claimed");
+      expect(executor).toHaveBeenCalledTimes(1);
+    } finally {
+      system.close();
+    }
+  });
+});
