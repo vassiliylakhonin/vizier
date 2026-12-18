@@ -1406,6 +1406,20 @@ function rateLimitedResponse(): Response {
   );
 }
 
+function requestsMcpSse(accept: string | null): boolean {
+  // Only an explicit, positively weighted SSE range opts into the protocol
+  // GET. Wildcards (for example a crawler's */*) still get discovery JSON.
+  const ranges = accept?.match(/(?:[^",]|"(?:[^"\\]|\\.)*")+/g) ?? [];
+  return ranges.some((range) => {
+    const [type, ...parameters] = range.match(/(?:[^";]|"(?:[^"\\]|\\.)*")+/g) ?? [];
+    if (type?.trim().toLowerCase() !== "text/event-stream") return false;
+    const weight = parameters.find((parameter) => /^\s*q\s*=/i.test(parameter));
+    if (weight === undefined) return true;
+    const quality = weight.slice(weight.indexOf("=") + 1).trim();
+    return /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(quality) && Number(quality) > 0;
+  });
+}
+
 async function handleHttpRequestInner(
   request: Request,
   options: TransportOptions = {},
@@ -1647,8 +1661,22 @@ async function handleHttpRequestInner(
       return await handleMcpRequest(request, options);
     }
     if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/mcp") {
+      // Streamable HTTP clients opening an SSE GET need 405 when the server
+      // does not support streaming. A 200 JSON document can trigger reconnects.
+      if (request.method === "GET" && requestsMcpSse(request.headers.get("Accept"))) {
+        return new Response(null, {
+          status: 405,
+          headers: {
+            Allow: "HEAD, POST, OPTIONS",
+            "Accept-Post": "application/json",
+            "Cache-Control": "no-store",
+            Vary: "Accept",
+          },
+        });
+      }
       const headers = {
         Allow: "GET, HEAD, POST, OPTIONS",
+        Vary: "Accept",
         "Accept-Post": "application/json",
         "Cache-Control": "public, max-age=300",
       };
