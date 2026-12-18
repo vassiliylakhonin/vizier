@@ -1654,6 +1654,17 @@ async function handleHttpRequestInner(
       }
       return await handleA2aRequest(request, options);
     }
+    // Public Glama connector ownership proof. This is not an API credential.
+    if (
+      request.method === "GET" &&
+      url.origin === "https://vizier.agendamcp.dpdns.org" &&
+      url.pathname === "/mcp/.well-known/glama.json"
+    ) {
+      return jsonResponse({
+        $schema: "https://glama.ai/mcp/schemas/connector.json",
+        claim: "glama_claim_TBd9gORIQ3KrapalHQnNaepdo_kYCGQx",
+      }, 200, { "Cache-Control": "public, max-age=300" });
+    }
     if (request.method === "POST" && url.pathname === "/mcp") {
       if ((await gateAnonymousCall(request, options, "mcp")) === "throttled") {
         return rateLimitedResponse();

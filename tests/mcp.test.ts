@@ -75,6 +75,46 @@ function mcpRequest(
   });
 }
 
+describe("Glama connector ownership proof", () => {
+  const path = "/mcp/.well-known/glama.json";
+
+  it("serves the exact public proof without a redirect or authorization", async () => {
+    const response = await handleHttpRequest(
+      new Request(`https://vizier.agendamcp.dpdns.org${path}`),
+      { apiKey: TEST_API_KEY },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
+    expect(response.headers.get("Location")).toBeNull();
+    await expect(response.json()).resolves.toEqual({
+      $schema: "https://glama.ai/mcp/schemas/connector.json",
+      claim: "glama_claim_TBd9gORIQ3KrapalHQnNaepdo_kYCGQx",
+    });
+  });
+
+  it("does not serve the proof on other hosts or HTTP methods", async () => {
+    const otherHost = await handleHttpRequest(new Request(`https://vizier.example${path}`));
+    const post = await handleHttpRequest(
+      new Request(`https://vizier.agendamcp.dpdns.org${path}`, { method: "POST" }),
+    );
+    expect(otherHost.status).toBe(404);
+    expect(post.status).toBe(404);
+  });
+
+  it("keeps the canonical MCP JSON-RPC route separate", async () => {
+    const request = mcpRequest(requestBody("tools/list", "glama-route-regression"));
+    const response = await handleHttpRequest(
+      new Request("https://vizier.agendamcp.dpdns.org/mcp", request),
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      jsonrpc: "2.0",
+      id: "glama-route-regression",
+      result: { tools: [expect.objectContaining({ name: "vizier_verify_action" })] },
+    });
+  });
+});
+
 describe("MCP 2026-07-28 Streamable HTTP", () => {
   it("implements mandatory stateless server discovery", async () => {
     const response = await handleMcpRequest(
