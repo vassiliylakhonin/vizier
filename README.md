@@ -215,6 +215,30 @@ To get a first evaluation receipt, add `--verify-sample` to either command. The 
 node examples/mcp-connect.ts --profile session --verify-sample
 ```
 
+#### OpenCode V2
+
+Merge this into your project’s `opencode.json` or `opencode.jsonc`. This example uses OpenCode's native [remote Streamable HTTP transport](https://opencode.ai/docs/mcp-servers/#remote), not a legacy SSE adapter.
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "vizier": {
+        "type": "remote",
+        "url": "https://vizier.agendamcp.dpdns.org/mcp",
+        "oauth": false,
+        "codemode": false
+      }
+    }
+  }
+}
+```
+
+`codemode: false` exposes the tool directly. No credentials are needed for this evaluation-only connection. Keep OpenCode’s default `auto` protocol negotiation. To troubleshoot a session-style client specifically, set `"protocol": "legacy"` on the server entry; this changes the handshake, not the Streamable HTTP transport.
+
+From that project, run `opencode mcp list` and look for `vizier  connected`. This checks the connection without prompting a model or executing a verification call. If needed, use the session discovery command above to check which tool the server exposes (`vizier_verify_action`). On the session-style connection, the optional SSE `GET /mcp` receives 405; MCP requests still use POST.
+
 <details>
 <summary>Configuration for a stdio-only MCP client</summary>
 
