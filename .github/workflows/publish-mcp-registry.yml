@@ -110,6 +110,8 @@ jobs:
               if latest.get('version') == manifest['version'] and official.get('isLatest') is True:
                   for field in ('name', 'websiteUrl', 'packages'):
                       assert latest.get(field) == manifest.get(field), field + ' drift'
+                  if manifest['name'] == 'io.github.vassiliylakhonin/vizier':
+                      assert latest.get('repository') == manifest.get('repository'), 'repository drift'
                   assert normalized(latest.get('remotes', [])) == normalized(manifest.get('remotes', [])), 'remotes drift'
                   print('Verified exact latest Registry metadata')
                   break
