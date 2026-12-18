@@ -15,7 +15,7 @@ Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring pe
 [![Release](https://img.shields.io/github/v/release/vassiliylakhonin/vizier)](https://github.com/vassiliylakhonin/vizier/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[TypeScript and Python demo](docs/FIRST_BLOCK.md) · [Signed delegation](#start-with-signed-delegation) · [API reference](https://vizier.agendamcp.dpdns.org/docs) · [Threat model](docs/THREAT_MODEL.md) · [Incident triage worksheet](docs/INCIDENT_TRIAGE.md)
+[TypeScript and Python demo](docs/FIRST_BLOCK.md) · [LangGraph before-action acceptance](docs/LANGGRAPH_BEFORE_ACTION.md) · [Signed delegation](#start-with-signed-delegation) · [API reference](https://vizier.agendamcp.dpdns.org/docs) · [Threat model](docs/THREAT_MODEL.md) · [Incident triage worksheet](docs/INCIDENT_TRIAGE.md)
 
 **Running a release agent?** The [Cloudflare Worker deployment pilot](docs/INTEGRATION_OFFER.md) shows how to bind approval to one uploaded version and check that deployments go through the operator’s gateway.
 

@@ -53,6 +53,11 @@ jobs:
           python-version: "3.11"
       - run: pip install pytest cryptography
       - run: pytest packages/python-sdk
+      - name: Real LangGraph ToolNode before-action acceptance
+        run: |
+          python -m venv "$RUNNER_TEMP/vizier-langgraph"
+          "$RUNNER_TEMP/vizier-langgraph/bin/python" -m pip install 'langgraph==1.3.4' 'vizier-guard[receipts]==0.3.5'
+          VIZIER_DEMO_PYTHON="$RUNNER_TEMP/vizier-langgraph/bin/python" node scripts/first-block.mjs --langgraph
       - name: First BLOCK with source SDKs and signed receipts
         run: node scripts/first-block.mjs --signed
         env:
