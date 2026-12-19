@@ -232,6 +232,7 @@ describe("synthetic bank control rehearsal", () => {
         const wrong = { ...expectation, effect_fingerprint: digest("different-fixture-entry") };
         for (const [name, value] of [
           ["expected.json", expectation], ["observed.json", observation], ["wrong-expected.json", wrong],
+          ["unavailable.json", { ...observation, status: "unavailable", records: null }],
         ] as const) {
           writeFileSync(join(acceptanceDir, name), JSON.stringify(value, null, 2) + "\n", { flag: "wx" });
         }
