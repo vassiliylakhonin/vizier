@@ -1,6 +1,6 @@
 name: Deploy
 
-# `push` on main is the trigger. It is the only one that should deploy: a
+# Pushes to main that change deployment inputs are the normal release trigger. A
 # `pull_request: closed` trigger was added here on 2026-09-07 after a merge
 # appeared to fire nothing, and removed the same day once the events arrived
 # roughly six minutes late. Both triggers then ran, and the two extra deploys
@@ -17,6 +17,12 @@ on:
   push:
     branches:
       - main
+    # Skip only if every changed path is test or workflow plumbing. Including
+    # this file lets a workflow-only change land without deploying the Worker.
+    paths-ignore:
+      - 'tests/**'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
       apply_cron_triggers:
