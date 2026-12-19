@@ -58,11 +58,20 @@ jobs:
         with:
           expectation: ${{ runner.temp }}/vizier-effect/wrong-expected.json
           observation: ${{ runner.temp }}/vizier-effect/observed.json
+      - id: effect-unavailable
+        name: Agenda effect acceptance (lost acknowledgement without an independent record)
+        continue-on-error: true
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        with:
+          expectation: ${{ runner.temp }}/vizier-effect/expected.json
+          observation: ${{ runner.temp }}/vizier-effect/unavailable.json
       - name: Assert independent acceptance and rejection
         env:
           POSITIVE_RESULT: ${{ steps.effect-acceptance.outputs.result }}
           NEGATIVE_RESULT: ${{ steps.effect-mismatch.outputs.result }}
           NEGATIVE_OUTCOME: ${{ steps.effect-mismatch.outcome }}
+          UNAVAILABLE_RESULT: ${{ steps.effect-unavailable.outputs.result }}
+          UNAVAILABLE_OUTCOME: ${{ steps.effect-unavailable.outcome }}
         run: |
           python3 - <<'PY'
           import json, os
@@ -71,6 +80,10 @@ jobs:
           negative = json.loads(os.environ["NEGATIVE_RESULT"])
           assert negative["outcome"] == "review_required"
           assert negative["findings"] == ["record_effect_mismatch"]
+          assert os.environ["UNAVAILABLE_OUTCOME"] == "failure"
+          unavailable = json.loads(os.environ["UNAVAILABLE_RESULT"])
+          assert unavailable["outcome"] == "review_required"
+          assert unavailable["findings"] == ["observation_unavailable"]
           PY
       - name: Deployment boundary proof pack (simulated cloud)
         run: node scripts/deploy-proof-pack.mjs
