@@ -85,6 +85,57 @@ jobs:
           assert unavailable["outcome"] == "review_required"
           assert unavailable["findings"] == ["observation_unavailable"]
           PY
+      - name: Export effects after identical ALLOW and HTTP 200 acknowledgements
+        env:
+          VIZIER_AGENDA_EFFECT_DIR: ${{ runner.temp }}/vizier-effect
+        run: npm test -- tests/agenda-effect-handoff.test.ts
+      - id: ticket-matching
+        name: Agenda effect acceptance (ticket matching)
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        with:
+          expectation: ${{ runner.temp }}/vizier-effect/ticket-matching-expected.json
+          observation: ${{ runner.temp }}/vizier-effect/ticket-matching-observed.json
+      - id: ticket-wrong-target
+        name: Agenda effect acceptance (ticket wrong-target)
+        continue-on-error: true
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        with:
+          expectation: ${{ runner.temp }}/vizier-effect/ticket-wrong-target-expected.json
+          observation: ${{ runner.temp }}/vizier-effect/ticket-wrong-target-observed.json
+      - id: ticket-no-export
+        name: Agenda effect acceptance (ticket no-export)
+        continue-on-error: true
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        with:
+          expectation: ${{ runner.temp }}/vizier-effect/ticket-no-export-expected.json
+          observation: ${{ runner.temp }}/vizier-effect/ticket-no-export-observed.json
+      - name: Distinguish matching effect, misplaced effect and missing evidence
+        env:
+          MATCHING_RESULT: ${{ steps.ticket-matching.outputs.result }}
+          MATCHING_STATUS: ${{ steps.ticket-matching.outcome }}
+          WRONG_TARGET_RESULT: ${{ steps.ticket-wrong-target.outputs.result }}
+          WRONG_TARGET_STATUS: ${{ steps.ticket-wrong-target.outcome }}
+          NO_EXPORT_RESULT: ${{ steps.ticket-no-export.outputs.result }}
+          NO_EXPORT_STATUS: ${{ steps.ticket-no-export.outcome }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          assert os.environ["MATCHING_STATUS"] == "success"
+          report = json.loads(os.environ["MATCHING_RESULT"])
+          assert report["outcome"] == "one_effect_matches_supplied_expectation"
+          assert report["findings"] == []
+          assert report["authorization"] == report["authenticity"] == "not_assessed"
+          assert os.environ["WRONG_TARGET_STATUS"] == "failure"
+          report = json.loads(os.environ["WRONG_TARGET_RESULT"])
+          assert report["outcome"] == "review_required"
+          assert report["findings"] == ["record_scope_mismatch"]
+          assert report["authorization"] == report["authenticity"] == "not_assessed"
+          assert os.environ["NO_EXPORT_STATUS"] == "failure"
+          report = json.loads(os.environ["NO_EXPORT_RESULT"])
+          assert report["outcome"] == "review_required"
+          assert report["findings"] == ["observation_unavailable"]
+          assert report["authorization"] == report["authenticity"] == "not_assessed"
+          PY
       - name: Deployment boundary proof pack (simulated cloud)
         run: node scripts/deploy-proof-pack.mjs
       - name: Verify installable release archives
