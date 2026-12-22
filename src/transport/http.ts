@@ -63,7 +63,7 @@ import {
   createVizierRobotsTxt,
   createVizierSitemap,
 } from "./catalog";
-import { handleMcpRequest } from "./mcp";
+import { handleMcpRequest, consumeFailedMcpObservation } from "./mcp";
 import { authorizeEnforcement, resolveEnforcement } from "./auth";
 import { activityEnabled, getDemandFunnel } from "./activity";
 import { revokeGrant } from "./grant-lifecycle";
@@ -1974,8 +1974,9 @@ export async function handleHttpRequest(request: Request, options: TransportOpti
     const metadataRoute = httpMetadataRoute(path);
     const metadata = (read && metadataRoute !== "other_metadata") ||
       (step !== "action" && step !== "api" && step !== "other");
-    const operation = path === "/health" ? "health" : metadata ? "metadata" :
-      step === "action" || step === "api" ? "action" : "other";
+    const failedMcp = consumeFailedMcpObservation(request);
+    const operation = failedMcp?.operation ?? (path === "/health" ? "health" : metadata ? "metadata" :
+      step === "action" || step === "api" ? "action" : "other");
     const discoveryVariant = request.method === "GET" && metadataRoute === "mcp_discovery"
       ? mcpDiscoveryVariant(url.pathname) : undefined;
     const timestamp = discoveryVariant ? new Date().toISOString() : undefined;
@@ -1984,6 +1985,7 @@ export async function handleHttpRequest(request: Request, options: TransportOpti
       ? await mcpCallerCorrelation(request, options.mcpCorrelationKey, timestamp, "discovery")
       : undefined;
     logServiceAccess(request, operation, response, {
+      ...(failedMcp ? {connection: failedMcp.connection, mcpTool: failedMcp.mcpTool, mcpCall: failedMcp.mcpCall} : {}),
       metadataRoute: operation === "metadata" ? metadataRoute : undefined,
       discoveryVariant,
       timestamp,

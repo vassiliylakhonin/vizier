@@ -67,6 +67,10 @@ including internal use; they must not be presented as daily external demand or
 added to request counts. Console observations are lower bounds and can be lost
 before collection. Existing operational audit and legacy logs are separate.
 
+For parsed MCP `tools/call`, the same access event now records `rpc_outcome` (JSON-RPC result/error, no reply, or unmeasured), `tool_result` (completed decision, rejection, protocol/tool/runtime error, not executed, or unmeasured), and `domain_decision` (ALLOW, BLOCK, REVIEW, or null). A completed decision is completion of the **verification tool**, not the proposed action, and BLOCK/REVIEW are legitimate decisions, not successful execution. `authentication_status` is the actual evaluation/enforcement credential check, or `not_assessed`. `usage_class` distinguishes declared owner/probe, an exact documented synthetic fixture, and other external attempts or evaluation/authenticated candidates. Candidates are not verified people, integrations, paying customers or trials. `payment_status: not_verified` is always emitted for this MCP tool because there is no trusted settlement evidence in this path. HTTP 200/402 or an authenticated result must never be counted as paid. No new identity, request ID, argument, response content or payment identifier is stored in these fields.
+
+Count one access event per HTTP attempt, not one per tool result plus one per HTTP response. Deduplicate repeated provider copies by existing `event_id`. Two distinct HTTP retry requests may legitimately have separate event IDs; daily caller correlation is only a heuristic grouping and cannot establish independent demand, unique actions or unique customers. Do not add the legacy `vizier.mcp.completed` log counts to these totals.
+
 The category is emitted as `access_mode`: the provider transforms the reserved
 `authorization` field. Historical transformed labels are unknown, not proof of
 accepted authentication.

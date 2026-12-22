@@ -1,7 +1,8 @@
 import { assertEvaluationCannotAllow, EVALUATION_METADATA } from "./evaluation-boundary";
 import { mcpCallerCorrelation } from "./mcp-correlation";
-import { logServiceAccess, ACCESS_OPERATIONS, type McpArgumentIssue, type McpToolFailure } from "./access-telemetry";
+import { logServiceAccess, ACCESS_OPERATIONS, type McpArgumentIssue, type McpToolFailure, type McpCallEvidence } from "./access-telemetry";
 import { z } from "zod";
+import { canonicalize } from "../core/receipts";
 
 import { firstMcpCheck, grantReadiness, grantInstructions } from "./onboarding";
 
@@ -25,6 +26,20 @@ import { MCP_PROTOCOL_VERSION, SESSION_PROTOCOL_VERSIONS, STATELESS_ACCEPTED_REV
 // unreachable from every off-the-shelf client. Both profiles are served from
 // the same handler; the request body selects which one applies.
 const connectionRejections = new WeakMap<Response, McpRejection>();
+interface McpObservation {
+  operation: string;
+  connection: McpConnectionObservation;
+  mcpTool?: "vizier_verify_action" | "unknown" | null;
+  mcpCall: McpCallEvidence;
+}
+const activeObservations = new WeakMap<Request, McpObservation>();
+// If verification throws, HTTP preserves its existing failure response; recover
+// only the bounded observation context so the failed attempt is counted once.
+export function consumeFailedMcpObservation(request: Request): McpObservation | undefined {
+  const observation = activeObservations.get(request);
+  activeObservations.delete(request);
+  return observation;
+}
 
 const SERVER_INFO = Object.freeze({
   name: "vizier",
@@ -314,6 +329,8 @@ async function runVerifyTool(
   const authorization = await authorizeEnforcement(request, options.apiKey, {
     allowMissingCredentialForEvaluation: true,
   });
+  const observation = activeObservations.get(request)?.mcpCall;
+  if (observation) observation.authStatus = authorization;
   if (authorization === "denied") {
     return {
       kind: "error",
@@ -347,12 +364,19 @@ async function runVerifyTool(
     };
   }
 
+  if (observation) {
+    // Compare only to the public fixture, never emit its contents or caller data.
+    try {
+      observation.documentedExample = canonicalize(params.arguments) === canonicalize(grantReadiness({}).example_arguments);
+    } catch { /* Classification is optional; do not affect verification. */ }
+  }
   const normalizedRequest = {
     ...parsed.data,
     context: { ...parsed.data.context, source: "mcp" as const },
   };
   const result = await verifyTransportAction(normalizedRequest, options, { enforce: authorization === "authenticated" });
   if (authorization === "evaluation") assertEvaluationCannotAllow(result.decision);
+  if (observation) observation.decision = result.decision;
   console.log(
     JSON.stringify({
       event: "vizier.mcp.completed",
@@ -541,7 +565,7 @@ async function handleSessionRequest(
 async function handleMcpRequestInner(
   request: Request,
   options: TransportOptions,
-  observation: { operation: string; connection: McpConnectionObservation; mcpTool?: "vizier_verify_action" | "unknown" | null },
+  observation: McpObservation,
 ): Promise<Response> {
   if (!validateOrigin(request)) {
     return mcpError(
@@ -593,9 +617,10 @@ async function handleMcpRequestInner(
 
 export async function handleMcpRequest(request: Request, options: TransportOptions = {}): Promise<Response> {
   const started = performance.now();
-  const observation: { operation: string; connection: McpConnectionObservation; mcpTool?: "vizier_verify_action" | "unknown" | null } = {
-    operation: "other", connection: { mcp_profile: "unmeasured", mcp_header_revision: "unmeasured", mcp_body_revision: "unmeasured", mcp_client_family: "unmeasured" },
+  const observation: McpObservation = {
+    operation: "other", connection: { mcp_profile: "unmeasured", mcp_header_revision: "unmeasured", mcp_body_revision: "unmeasured", mcp_client_family: "unmeasured" }, mcpCall: {},
   };
+  activeObservations.set(request, observation);
   let response = await handleMcpRequestInner(request, options, observation);
   const rejection = connectionRejections.get(response);
   let rpcError = false;
@@ -607,6 +632,8 @@ export async function handleMcpRequest(request: Request, options: TransportOptio
       result?: {isError?: boolean};
     };
     rpcError = body.error !== undefined || body.result?.isError === true;
+    observation.mcpCall.rpcOutcome = body.error !== undefined ? 'jsonrpc_error' : body.result !== undefined ? 'jsonrpc_result' : 'unmeasured';
+    observation.mcpCall.resultError = body.result?.isError === true;
     toolFailure = body.error?.data?.tool_failure;
     argumentIssues = body.error?.data?.issue_categories;
     if (rejection !== undefined && body.error?.data) {
@@ -618,14 +645,17 @@ export async function handleMcpRequest(request: Request, options: TransportOptio
       headers.delete("content-length");
       response = Response.json(body, {status: response.status, headers});
     }
-  } catch { /* Notifications have no JSON body. */ }
+  } catch {
+    if (response.status === 202) observation.mcpCall.rpcOutcome = 'no_reply';
+  }
   const ioElapsedMs = performance.now() - started;
   const timestamp = new Date().toISOString();
   const correlation = await mcpCallerCorrelation(request, options.mcpCorrelationKey, timestamp);
   logServiceAccess(request, observation.operation, response, {
-    rpcError, mcpRejection: rejection, connection: observation.connection,
+    rpcError, mcpCall: observation.mcpCall, mcpRejection: rejection, connection: observation.connection,
     correlation, mcpTool: observation.mcpTool, timestamp, mcpToolFailure: toolFailure, ioElapsedMs,
     mcpArgumentIssues: argumentIssues,
   });
+  activeObservations.delete(request);
   return response;
 }
