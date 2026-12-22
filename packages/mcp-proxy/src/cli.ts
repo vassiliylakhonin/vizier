@@ -32,7 +32,8 @@ Options:
   --api-key <key>           Vizier API key (or env VIZIER_API_KEY)
   --port <port>             Proxy listen port (default: 8790)
   --host <host>             Proxy listen host (default: 127.0.0.1)
-  --token <token>           Client bearer token for agent authentication (auto-generated if omitted)
+  --token <token>           Client bearer token (prefer VIZIER_PROXY_CLIENT_TOKEN;
+                            if omitted, a new token is printed once as a private bootstrap secret)
   --upstream-token <token>  Optional upstream Bearer token if upstream requires auth
   --agent-id <id>           Agent identifier (default: agent)
   --principal-id <id>       Principal identifier (default: principal)
@@ -55,6 +56,7 @@ const configSchema = z.strictObject({
   vizierApiKey: z.string().min(1),
   integrationId: z.string().trim().min(1).max(256).default("mcp-proxy-integration"),
   clientBearerToken: z.string().min(16),
+  clientTokenGenerated: z.boolean(),
   upstreamId: z.string().trim().min(1).max(256).default("upstream-mcp"),
   upstreamUrl: z.string().url(),
   upstreamBearerToken: z.string().min(1).optional(),
@@ -88,7 +90,7 @@ function loadConfig(): z.infer<typeof configSchema> {
       "guard-policy": { type: "string" },
       "grant-mode": { type: "string" },
     },
-    strict: false,
+    strict: true,
   });
 
   if (values.help) {
@@ -96,7 +98,8 @@ function loadConfig(): z.infer<typeof configSchema> {
     process.exit(0);
   }
 
-  const generatedToken = randomBytes(16).toString("hex");
+  const configuredToken = values.token ?? process.env.VIZIER_PROXY_CLIENT_TOKEN;
+  const clientTokenGenerated = configuredToken === undefined;
 
   const config = configSchema.parse({
     host: values.host ?? process.env.VIZIER_PROXY_HOST ?? "127.0.0.1",
@@ -104,7 +107,8 @@ function loadConfig(): z.infer<typeof configSchema> {
     vizierBaseUrl: values.vizier ?? process.env.VIZIER_BASE_URL ?? "https://vizier.agendamcp.dpdns.org",
     vizierApiKey: values["api-key"] ?? process.env.VIZIER_API_KEY,
     integrationId: process.env.VIZIER_PROXY_INTEGRATION_ID ?? "mcp-proxy-integration",
-    clientBearerToken: values.token ?? process.env.VIZIER_PROXY_CLIENT_TOKEN ?? generatedToken,
+    clientBearerToken: configuredToken ?? randomBytes(16).toString("hex"),
+    clientTokenGenerated,
     upstreamId: process.env.VIZIER_PROXY_UPSTREAM_ID ?? "upstream-mcp",
     upstreamUrl: values.upstream ?? process.env.VIZIER_PROXY_UPSTREAM_URL,
     upstreamBearerToken: values["upstream-token"] ?? process.env.VIZIER_PROXY_UPSTREAM_BEARER_TOKEN,
@@ -235,11 +239,16 @@ async function main(): Promise<void> {
         event: "vizier.mcp_proxy.started",
         integration_id: config.integrationId,
         listen: `http://${config.host}:${config.port}/mcp`,
-        client_bearer_token: config.clientBearerToken,
-        upstream_url: config.upstreamUrl,
+        client_token_generated: config.clientTokenGenerated,
+        upstream_origin: new URL(config.upstreamUrl).origin,
         allowed_tools: config.allowedTools,
       }),
     );
+    // Preserve token bootstrap without echoing an existing operator credential
+    // or including a generated secret in structured operational logs.
+    if (config.clientTokenGenerated) {
+      console.error(`Generated client bearer token (private bootstrap secret; keep this output private): ${config.clientBearerToken}`);
+    }
   });
 }
 
@@ -252,14 +261,12 @@ try {
       code: "INVALID_CONFIGURATION",
       fields:
         error instanceof z.ZodError
-          ? [...new Set(error.issues.map((issue) => issue.path.join(".")))]
+          ? [...new Set(error.issues.flatMap((issue) => {
+              const field = issue.path[0];
+              return typeof field === "string" && Object.hasOwn(configSchema.shape, field) ? [field] : [];
+            }))]
           : [],
-      message:
-        error instanceof z.ZodError
-          ? "Required proxy configuration is missing or invalid. Use --help for usage."
-          : error instanceof Error
-            ? error.message
-            : "Proxy startup failed.",
+      message: "Proxy startup configuration is missing, invalid or contains an unknown option. Use --help for usage.",
     }),
   );
   process.exitCode = 1;
