@@ -1,5 +1,15 @@
 /** Content-free observations. Declared owner/probe labels are not authentication. */
 import type { McpRejection, McpConnectionObservation } from "./mcp-profiles";
+import type { EnforcementAuthorization } from "./auth";
+import type { Decision } from "../core/types";
+
+export interface McpCallEvidence {
+  authStatus?: EnforcementAuthorization;
+  documentedExample?: boolean;
+  decision?: Decision;
+  rpcOutcome?: "jsonrpc_result" | "jsonrpc_error" | "no_reply" | "unmeasured";
+  resultError?: boolean;
+}
 export type McpToolFailure = "unknown_tool" | "invalid_tool_arguments" | "invalid_credential";
 export type McpArgumentIssue = "missing_required" | "invalid_type" | "invalid_value" | "unknown_field";
 export const ACCESS_OPERATIONS = new Set([
@@ -19,6 +29,7 @@ const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "OPTIONS", "PUT", "PATCH", 
 
 interface AccessObservation {
   rpcError?: boolean;
+  mcpCall?: McpCallEvidence;
   mcpRejection?: McpRejection;
   connection?: McpConnectionObservation;
   correlation?: { caller_hash: string | null; correlation_status: string };
@@ -49,9 +60,10 @@ const observed = new WeakSet<Response>();
 export const hasAccessObservation = (response: Response): boolean => observed.has(response);
 
 export function logServiceAccess(request: Request, operation: string, response: Response, {
-  rpcError = false, mcpRejection, connection, correlation, mcpTool, timestamp, mcpToolFailure, mcpArgumentIssues,
+  rpcError = false, mcpCall, mcpRejection, connection, correlation, mcpTool, timestamp, mcpToolFailure, mcpArgumentIssues,
   metadataRoute, discoveryVariant, ioElapsedMs,
 }: AccessObservation = {}): void {
+  if (observed.has(response)) return;
   observed.add(response);
   try {
     const client = (request.headers.get('x-client-id') ?? '').toLowerCase();
@@ -61,6 +73,27 @@ export function logServiceAccess(request: Request, operation: string, response: 
     const status = response.status;
     const transport = request.method === 'POST' && new URL(request.url).pathname === '/mcp' ? 'mcp' : 'http';
     const routeGroup = transport === 'mcp' ? 'mcp_rpc' : metadataRoute;
+    // HTTP 200 is not proof of a returned domain decision. The tool must have
+    // completed and the JSON-RPC envelope must contain a non-error result.
+    const rpcOutcome = mcpCall?.rpcOutcome ?? 'unmeasured';
+    const decision = status < 400 && rpcOutcome === 'jsonrpc_result' && !mcpCall?.resultError && !rpcError
+      ? mcpCall?.decision ?? null : null;
+    const authStatus = mcpCall?.authStatus ?? 'not_assessed';
+    const toolResult = status >= 500 ? 'runtime_error'
+      : status >= 400 || mcpToolFailure !== undefined ? 'rejected'
+      : rpcOutcome === 'jsonrpc_error' ? 'protocol_error'
+      : mcpCall?.resultError ? 'tool_error'
+      : decision !== null ? 'completed_decision'
+      : rpcOutcome === 'no_reply' ? 'not_executed' : 'unmeasured';
+    // Match the existing HTTP traffic heuristics conservatively for usage.
+    // These are labels only; even authenticated requests are candidates, never customers.
+    const usageClass = caller === 'owner_synthetic' || caller === 'service_probe' ? caller
+      : /zeromockproof|proofbench|benchmark/.test(ua) ? 'benchmark_probe'
+      : /mcpbeat|sentineloracle|agentprobe|brickbluebot|agenstrybot|rokmcp|crawler|spider|collector|probe|audit|registry|monitor|census|grader|bot\b|scout|indexer|test[-_ ]?loop/.test(ua) || /\(\+\s*(?:https?:\/\/|mailto:)/.test(ua) ? 'service_probe'
+      : mcpCall?.documentedExample ? 'documented_example'
+      : toolResult === 'completed_decision' && authStatus === 'evaluation' ? 'external_evaluation_candidate'
+      : toolResult === 'completed_decision' && authStatus === 'authenticated' ? 'external_authenticated_candidate'
+      : 'external_attempt';
     // Cloudflare's production clock advances only after I/O. A frozen clock
     // supplies no timing sample for the request.
     const ioSample = ioElapsedMs !== undefined && Number.isFinite(ioElapsedMs) && ioElapsedMs > 0 && ioElapsedMs <= 600_000
@@ -75,6 +108,11 @@ export function logServiceAccess(request: Request, operation: string, response: 
       outcome: status >= 500 ? 'runtime_error' : status === 429 ? 'quota_rejected' : status === 401 || status === 403 ? 'access_rejected'
         : status >= 400 ? 'input_rejected' : rpcError ? 'protocol_error' : 'success',
       caller_kind: caller, origin_verification: 'unverified',
+      ...(transport === 'mcp' && operation === 'tools/call' ? {
+        rpc_outcome: rpcOutcome, tool_result: toolResult, domain_decision: decision,
+        authentication_status: authStatus, usage_class: usageClass,
+        payment_status: 'not_verified',
+      } : {}),
       ...(mcpRejection === undefined ? {} : { mcp_rejection: mcpRejection }),
       ...(connection ?? {}),
       ...(correlation ?? {}),
