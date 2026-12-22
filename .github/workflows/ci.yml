@@ -47,21 +47,21 @@ jobs:
           npm test -- tests/human-reviews.test.ts -t 'synthetic bank control rehearsal'
       - id: effect-acceptance
         name: Agenda effect acceptance (separate project, matching record)
-        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@afd79578c3fd89d3f13286dea97bc6a682ac5edb
         with:
           expectation: ${{ runner.temp }}/vizier-effect/expected.json
           observation: ${{ runner.temp }}/vizier-effect/observed.json
       - id: effect-mismatch
         name: Agenda effect acceptance (reject mismatched expected value)
         continue-on-error: true
-        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@afd79578c3fd89d3f13286dea97bc6a682ac5edb
         with:
           expectation: ${{ runner.temp }}/vizier-effect/wrong-expected.json
           observation: ${{ runner.temp }}/vizier-effect/observed.json
       - id: effect-unavailable
         name: Agenda effect acceptance (lost acknowledgement without an independent record)
         continue-on-error: true
-        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@afd79578c3fd89d3f13286dea97bc6a682ac5edb
         with:
           expectation: ${{ runner.temp }}/vizier-effect/expected.json
           observation: ${{ runner.temp }}/vizier-effect/unavailable.json
@@ -91,21 +91,21 @@ jobs:
         run: npm test -- tests/agenda-effect-handoff.test.ts
       - id: ticket-matching
         name: Agenda effect acceptance (ticket matching)
-        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@afd79578c3fd89d3f13286dea97bc6a682ac5edb
         with:
           expectation: ${{ runner.temp }}/vizier-effect/ticket-matching-expected.json
           observation: ${{ runner.temp }}/vizier-effect/ticket-matching-observed.json
       - id: ticket-wrong-target
         name: Agenda effect acceptance (ticket wrong-target)
         continue-on-error: true
-        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@afd79578c3fd89d3f13286dea97bc6a682ac5edb
         with:
           expectation: ${{ runner.temp }}/vizier-effect/ticket-wrong-target-expected.json
           observation: ${{ runner.temp }}/vizier-effect/ticket-wrong-target-observed.json
       - id: ticket-no-export
         name: Agenda effect acceptance (ticket no-export)
         continue-on-error: true
-        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@14686b4d2dcc6d94d46e81ad9fd5723558eb4433
+        uses: vassiliylakhonin/agenda-intelligence-md/.github/actions/effect-acceptance@afd79578c3fd89d3f13286dea97bc6a682ac5edb
         with:
           expectation: ${{ runner.temp }}/vizier-effect/ticket-no-export-expected.json
           observation: ${{ runner.temp }}/vizier-effect/ticket-no-export-observed.json
