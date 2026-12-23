@@ -11,7 +11,7 @@ Vizier verifies proposed agent actions (purchases, database queries, deployments
 ## 📦 Installation
 
 ```bash
-npm install @agenda-intelligence/vizier-sdk@0.5.19
+npm install @agenda-intelligence/vizier-sdk@0.5.18
 ```
 
 ---
@@ -23,7 +23,7 @@ install is needed; the expected result is `BLOCK (GRANT_REQUIRED)`, not executio
 
 Requires Node.js 24+. The [local walkthrough](https://github.com/vassiliylakhonin/vizier/blob/main/docs/FIRST_BLOCK.md) runs TypeScript and Python
 against a disposable local Worker and detects receipt tampering. It exercises the
-published npm `0.5.18` client (0.5.19 changes documentation only) (request-hash checks plus optional ES256
+published npm `0.5.18` client (request-hash checks plus optional ES256
 receipt-JWS verification) and the current source client. No protected tool runs.
 
 ## 🚀 Quickstart
