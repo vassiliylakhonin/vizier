@@ -1,6 +1,9 @@
 # First BLOCK in TypeScript and Python
 
-This is a disposable local demo, not a production setup. It starts the real
+Choose a short public evaluation with the installed npm CLI, or the local
+TypeScript/Python walkthrough below.
+
+The local walkthrough is a disposable demo, not a production setup. It starts the real
 Worker runtime on `127.0.0.1`, uses a throwaway integration credential, and
 generates a temporary receipt-signing key. It does not use your Cloudflare
 account, public Vizier endpoint, production keys, or protected tool credentials.
@@ -9,6 +12,75 @@ The request deliberately has **no owner-signed grant**. With required-grant mode
 on, both clients must return `BLOCK` with `GRANT_REQUIRED`. They also check the
 receipt's request hash. A second request injects a client-side receipt change;
 the demo must fail if either client accepts it. No purchase or other tool runs.
+
+## First explained result in two minutes
+
+Start with the npm proxy and use the same public fictional purchase example
+as the [playground](https://vizier.agendamcp.dpdns.org/playground#missing-grant)
+and let the installed CLI explain the returned decision. No account, API key,
+signing key, local Worker or real purchase is needed. Requires Node.js 24+ and
+a Bash/Zsh shell with internet access. The network/install time can vary.
+
+From a fresh scratch directory:
+
+```sh
+npm install @agenda-intelligence/vizier-mcp-proxy@0.5.21
+node --input-type=module <<'JS' | npx --no-install vizier explain -
+const args = {
+  agent: { id: "example-agent", owner: "example-owner" },
+  principal: { id: "example-owner" },
+  action: { type: "purchase", target: "synthetic.example.invalid",
+    parameters: { amount: 150, currency: "USD" } },
+  authority: { allowed_actions: ["purchase"],
+    constraints: { max_amount: 1000, currency: "USD" } },
+  context: { request_id: "synthetic-onboarding-001",
+    timestamp: "2026-10-09T00:00:00Z", source: "mcp" }
+};
+const response = await fetch("https://vizier.agendamcp.dpdns.org/mcp", {
+  method: "POST",
+  headers: { "Content-Type": "application/json",
+    "Accept": "application/json, text/event-stream",
+    "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call",
+    "Mcp-Name": "vizier_verify_action" },
+  body: JSON.stringify({ jsonrpc: "2.0", id: "first-vizier-check",
+    method: "tools/call", params: { name: "vizier_verify_action",
+      arguments: args, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {} } } }),
+  signal: AbortSignal.timeout(60_000)
+});
+const envelope = await response.json();
+const result = envelope.result;
+const decision = result?.structuredContent;
+if (!response.ok || envelope.error || result?.isError !== false ||
+    result?._meta?.evaluation_only !== true || result?._meta?.allow_impossible !== true ||
+    decision?.decision !== "BLOCK" ||
+    !decision.reason_codes?.includes("GRANT_REQUIRED")) {
+  throw new Error("Expected anonymous missing-grant BLOCK; stop and inspect the response.");
+}
+console.log(JSON.stringify(decision));
+JS
+```
+
+Expected: `Decision: BLOCK`, followed by `AUTHORITY_SOURCE_UNTRUSTED`,
+`PRINCIPAL_UNVERIFIED`, and `GRANT_REQUIRED`, with the role (owner or
+operator) responsible for resolving each. The service sees a fictional
+USD 150 purchase inside a caller-declared USD 1,000 limit, but no owner-signed
+grant; that is why it refuses. A response alone cannot execute the action.
+The anonymous evaluation cannot return ALLOW; a request hash is not an
+independently authenticated receipt. The CLI explains existing reason codes
+locally; it is not a second decision or permission to widen authority.
+
+The pipeline deliberately extracts `result.structuredContent` before calling
+`vizier explain`. In proxy 0.5.21 the raw MCP JSON-RPC envelope is not a verify
+response; passing it directly may report no findings despite the nested BLOCK.
+An HTTP 200 or a process exit status alone is not a successful evaluation:
+require the expected decision and evaluation metadata, as above.
+
+To test local refusal and receipt verification with disposable keys, continue
+with the local walkthrough below. For one existing Cloudflare Worker deployment
+workflow, the [assisted integration scope and private fit check](INTEGRATION_OFFER.md#request-a-fit-check)
+explain the operator responsibilities and separately agreed paid work. Do not
+send real credentials or confidential logs through the demo or contact form.
 
 ## Current source: signed receipts
 
