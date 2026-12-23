@@ -11,14 +11,22 @@ audit evidence. The operator must remove the agent's direct upstream route.
 
 ---
 
+## First BLOCK without an account
+
+[Run the free missing-grant example](https://vizier.agendamcp.dpdns.org/playground#missing-grant). No API key,
+install or real purchase is needed. Expected: `BLOCK (GRANT_REQUIRED)` with
+reason codes; evaluation does not execute an action. For a disposable local
+receipt-verification demo, see the [first-BLOCK walkthrough](https://github.com/vassiliylakhonin/vizier/blob/main/docs/FIRST_BLOCK.md).
+
 ## ⚡ Quickstart
 
-Requires Node.js 24+. The command below installs the registry release available on 22 December 2026. After the 0.5.20 candidate is published, use that version instead. Set the integration credential
+Requires Node.js 24+. Install the published proxy 0.5.20 and SDK 0.5.18.
+For real enforcement, set the integration credential
 `VIZIER_API_KEY` and a distinct client bearer token `VIZIER_PROXY_CLIENT_TOKEN`
 in the operator's protected environment rather than passing secrets on the command line:
 
 ```bash
-npm install @agenda-intelligence/vizier-sdk@0.5.18 @agenda-intelligence/vizier-mcp-proxy@0.5.19
+npm install @agenda-intelligence/vizier-sdk@0.5.18 @agenda-intelligence/vizier-mcp-proxy@0.5.20
 npx --no-install vizier-mcp-proxy \
   --upstream http://localhost:3000/mcp \
   --tools "query_db,execute_command,fetch_api" \
@@ -117,7 +125,19 @@ const proxy = createMcpEnforcementProxy({
 
 * **Loopback by default**: Listens on `127.0.0.1` to prevent unintended external exposure.
 * **Payload size limit**: Enforces a strict 64 KB incoming request body ceiling (`HTTP 413`) to prevent memory exhaustion attacks.
-* **Credential handling (0.5.20 candidate)**: Structured startup output reports only whether a client token was generated and the upstream origin, not a configured bearer token or the upstream URL path/query. Startup errors do not echo arbitrary option values or file names. If you omit a client token, the CLI prints a newly generated token once as a separate private bootstrap message on stderr; keep that output private. In automation, configure a token explicitly through the protected environment; do not parse the previous JSON startup token field to configure the agent. Published 0.5.19 prints the token and full upstream URL in its startup record; keep its output private until upgraded.
+* **Credential handling (0.5.20)**: Structured startup output reports only whether a client token was generated and the upstream origin, not a configured bearer token or the upstream URL path/query. Startup errors do not echo arbitrary option values or file names. If you omit a client token, the CLI prints a newly generated token once as a separate private bootstrap message on stderr; keep that output private. In automation, configure a token explicitly through the protected environment; do not parse the previous JSON startup token field to configure the agent. Version 0.5.19 prints the token and full upstream URL in its startup record; upgrade to 0.5.20 and keep prior output private.
+
+---
+
+## Need help integrating a real release workflow?
+
+The packages remain open source. The [assisted integration offer](https://github.com/vassiliylakhonin/vizier/blob/main/docs/INTEGRATION_OFFER.md)
+scopes paid work for one existing Cloudflare Worker deployment. For a private
+fit check, [email Vassiliy](mailto:vassiliy.lakhonin@gmail.com?subject=Vizier%20integration%20fit%20check) or use the
+[public integration request form](https://github.com/vassiliylakhonin/vizier/issues/new?template=worker-deploy-pilot.yml) with redacted details.
+Describe the workflow, existing control and sandbox availability; do not send
+credentials, tokens, confidential logs or private source code. Scope and fee
+are agreed before work; neither payment nor an API key grants permission.
 
 ---
 

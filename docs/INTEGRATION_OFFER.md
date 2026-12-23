@@ -46,11 +46,15 @@ scope. Pricing and willingness to pay have not been validated.
 
 ## Request a fit check
 
-Use the [integration request form](https://github.com/vassiliylakhonin/vizier/issues/new?template=worker-deploy-pilot.yml).
+Start with the [free missing-grant example](https://vizier.agendamcp.dpdns.org/playground#missing-grant).
+It returns `BLOCK (GRANT_REQUIRED)` with reasons; no tool is executed.
+
+To discuss one real deployment workflow privately, [email Vassiliy](mailto:vassiliy.lakhonin@gmail.com?subject=Vizier%20integration%20fit%20check).
+Alternatively use the [public integration request form](https://github.com/vassiliylakhonin/vizier/issues/new?template=worker-deploy-pilot.yml).
 Describe the action, existing control, concrete problem, sandbox availability
-and who owns the integration. GitHub issues are public: keep names and examples
-redacted and do not attach keys, tokens, internal logs or confidential code.
-Private material can be discussed only through a separately agreed channel.
+and who owns the integration. Keep names and examples redacted in either
+channel; do not send keys, tokens, internal logs or confidential code. Private
+material can be discussed only through a separately agreed channel.
 
 Record integration time, false refusals, repeat-use dates and whether the gate
 remains in the normal path after seven days. A successful maintainer demo or
