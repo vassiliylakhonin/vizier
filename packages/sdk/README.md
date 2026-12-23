@@ -18,9 +18,9 @@ npm install @agenda-intelligence/vizier-sdk@0.5.18
 
 ## First BLOCK without an account
 
-The [local walkthrough](../../docs/FIRST_BLOCK.md) runs TypeScript and Python
+Requires Node.js 24+. The [local walkthrough](https://github.com/vassiliylakhonin/vizier/blob/main/docs/FIRST_BLOCK.md) runs TypeScript and Python
 against a disposable local Worker and detects receipt tampering. It exercises the
-published npm `0.5.17` client (request-hash checks plus optional ES256
+published npm `0.5.18` client (request-hash checks plus optional ES256
 receipt-JWS verification) and the current source client. No protected tool runs.
 
 ## 🚀 Quickstart
@@ -107,7 +107,7 @@ before connecting a real executor.
 ## 🔑 Features
 
 * **Deterministic Policies**: No probabilistic LLM-in-the-loop decisions. Strict mathematical rule enforcement.
-* **Request-bound Receipts**: SHA-256 canonical JSON hash (`receipt.request_hash`). These receipts are unsigned and do not independently authenticate the issuer.
+* **Request-bound Receipts**: SHA-256 canonical JSON hash (`receipt.request_hash`). The plain receipt object is unsigned. When present, the separate `receipt_jws` is verified against the configured service’s JWKS; opt in to require the JWS.
 * **Delegation Grants**: Support for principal-signed JWS delegation grants (`grant` field).
 * **Action Covenants**: Full lifecycle support (`activateCovenant`, `authorizeCovenant`, `recordOutcome`).
 * **Edge API**: Hosted on Cloudflare Workers; end-to-end latency depends on the caller and network.
