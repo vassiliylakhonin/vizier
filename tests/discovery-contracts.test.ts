@@ -282,15 +282,22 @@ describe("machine-readable discovery contracts", () => {
     const publicOrigin = "https://vizier.agendamcp.dpdns.org";
     const legacyOrigin = "https://vizier.vassiliy-lakhonin.workers.dev";
     for (const origin of [publicOrigin, legacyOrigin]) {
-      const response = await handleHttpRequest(new Request(`${origin}/playground`));
-      const html = await response.text();
-      expect(html).toContain(`<link rel="canonical" href="${publicOrigin}/">`);
-      expect(html).toContain('<meta name="description"');
-      expect(html).toContain(`id="mcp-url" value="${publicOrigin}/mcp"`);
-      expect(html).toContain("<code>vizier_verify_action</code>");
-      expect(html).toContain("Run the missing-grant example");
-      expect(html).toContain("Run synthetic MCP check");
-      expect(html).toContain("Copy the complete stateless MCP command");
+      for (const pathname of ["/", "/playground"]) {
+        const response = await handleHttpRequest(new Request(`${origin}${pathname}`, { headers: { Accept: "text/html" } }));
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toContain("text/html");
+        const html = await response.text();
+        expect(html).toContain(`<link rel="canonical" href="${publicOrigin}/">`);
+        expect(html).toContain('<meta name="description"');
+        expect(html).toContain(`id="mcp-url" value="${publicOrigin}/mcp"`);
+        expect(html).toContain("<code>vizier_verify_action</code>");
+        expect(html).toContain("Run the missing-grant example");
+        expect(html).toContain("Run synthetic MCP check");
+        expect(html).toContain("Copy the complete stateless MCP command");
+        expect(html).toContain('href="https://agendamcp.dpdns.org/work-with-vassiliy?src=vizier_worker#mcp-a2a-review">Request a scoped integration review quote</a>');
+        expect(html).toContain('href="https://github.com/vassiliylakhonin/vizier/blob/main/docs/FIRST_BLOCK.md#first-explained-result-in-two-minutes">Explain the first result with the npm CLI</a>');
+        expect(html).not.toContain("src=npm_proxy");
+      }
     }
     const sitemap = await handleHttpRequest(new Request(`${legacyOrigin}/sitemap.xml`));
     expect(sitemap.status).toBe(308);

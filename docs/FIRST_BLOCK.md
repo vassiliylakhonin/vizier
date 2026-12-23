@@ -79,8 +79,11 @@ require the expected decision and evaluation metadata, as above.
 To test local refusal and receipt verification with disposable keys, continue
 with the local walkthrough below. For one existing Cloudflare Worker deployment
 workflow, the [assisted integration scope and private fit check](INTEGRATION_OFFER.md#request-a-fit-check)
-explain the operator responsibilities and separately agreed paid work. Do not
-send real credentials or confidential logs through the demo or contact form.
+explain the operator responsibilities and separately agreed paid work. For a
+real MCP or A2A workflow, [request a scoped integration review quote](https://agendamcp.dpdns.org/work-with-vassiliy?src=npm_proxy#mcp-a2a-review).
+This link carries a source label for this npm walkthrough, not proof of an
+installation, unique user or completed sale. Do not send real credentials or
+confidential logs through the demo or contact form.
 
 ## Current source: signed receipts
 

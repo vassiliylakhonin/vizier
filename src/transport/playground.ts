@@ -302,6 +302,7 @@ export function createPlaygroundHtml(
     <p>Want to try your own case? Edit the request JSON in the example further down (agent, principal, action, authority, context). You get BLOCK or REVIEW, reason codes, the policy checks and a request hash. The decision uses deterministic rules, no LLM.</p>
     <p>A real ALLOW needs a grant the owner has signed for this agent and action. An API key alone does not replace it.</p>
     <p><a href="#guard-one-release">Guard a real deployment</a> · <a href="#connect-mcp">Connect MCP</a> · <a href="#action-example">Edit a policy example</a></p>
+    <p>Integrating a real MCP or A2A workflow? <a href="https://agendamcp.dpdns.org/work-with-vassiliy?src=vizier_worker#mcp-a2a-review">Request a scoped integration review quote</a>. The fit check is separate from the free example; the scope and fee are agreed before work, and payment is not permission to act.</p>
   </section>
   <section class="card" id="guard-one-release" aria-labelledby="guard-release-title">
     <h2 id="guard-release-title">Guard one Cloudflare Worker release</h2>
@@ -324,6 +325,7 @@ export function createPlaygroundHtml(
     <p>Run one synthetic purchase check after connecting. ${firstCheckExpected}</p>
     <button type="button" class="preset-btn" id="first-mcp-run" onclick="runFirstMcpCheck()">Run synthetic MCP check</button>
     <p id="first-mcp-result" role="status"></p>
+    <p><a href="https://github.com/vassiliylakhonin/vizier/blob/main/docs/FIRST_BLOCK.md#first-explained-result-in-two-minutes">Explain the first result with the npm CLI</a> (Node.js 24+, no account or key required for the fictional check).</p>
     <details><summary>Copy the complete stateless MCP command</summary><pre id="first-mcp-command" style="overflow:auto">${escapeExample(firstCheckCommand)}</pre>
       <p>For an initialized session client, copy only the arguments below into <code>vizier_verify_action</code>. The client supplies its session headers.</p>
       <pre style="overflow:auto">${escapeExample(JSON.stringify(firstCheck.body.params.arguments, null, 2))}</pre>
