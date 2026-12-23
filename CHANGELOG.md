@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- npm MCP proxy **0.5.20 release candidate**: fail closed on unknown/mistyped CLI options instead of silently ignoring them, avoid echoing configured client bearer tokens or upstream URL path/query in structured startup output, and avoid reflecting arbitrary startup error text. A generated token remains a one-time private bootstrap message on stderr; operators should configure their own token through the environment for automation. Document the supported stateless MCP profile and consecutive-repeat semantics. SDK and gated-deploy stay at 0.5.18; no package publication is implied by this change.
-
 - Use signed quorum votes and an atomic D1 state transition for authorization. The model proxy and the three verification transports observe the same single-use voting rules.
 - Apply the verification policy consistently over REST, MCP and A2A. Isolate tenant session state and require an operator key for shared controls.
 - Python MCP verifies fresh, request-bound ES256 receipts and fails closed when connected authorization cannot finish. Offline screening returns REVIEW for actions that pass local checks.
@@ -48,6 +46,10 @@
   or policy setting to change. No model, no network, no re-evaluation; it cannot
   promise that a change leads to ALLOW. Unknown codes are listed, not guessed.
   Not published to npm or PyPI.
+
+## npm MCP proxy 0.5.20 - 2026-12-23
+
+- npm MCP proxy **0.5.20**: fail closed on unknown/mistyped CLI options instead of silently ignoring them, avoid echoing configured client bearer tokens or upstream URL path/query in structured startup output, and avoid reflecting arbitrary startup error text. A generated token remains a one-time private bootstrap message on stderr; operators should configure their own token through the environment for automation. Document the supported stateless MCP profile and consecutive-repeat semantics. Published on npm; SDK and gated-deploy stay at 0.5.18. No worker deployment is implied by this release.
 
 ## 0.5.18 - 2026-11-13
 

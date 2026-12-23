@@ -18,6 +18,9 @@ npm install @agenda-intelligence/vizier-sdk@0.5.18
 
 ## First BLOCK without an account
 
+[Run the free missing-grant example](https://vizier.agendamcp.dpdns.org/playground#missing-grant). No API key or
+install is needed; the expected result is `BLOCK (GRANT_REQUIRED)`, not execution.
+
 Requires Node.js 24+. The [local walkthrough](https://github.com/vassiliylakhonin/vizier/blob/main/docs/FIRST_BLOCK.md) runs TypeScript and Python
 against a disposable local Worker and detects receipt tampering. It exercises the
 published npm `0.5.18` client (request-hash checks plus optional ES256
@@ -111,6 +114,18 @@ before connecting a real executor.
 * **Delegation Grants**: Support for principal-signed JWS delegation grants (`grant` field).
 * **Action Covenants**: Full lifecycle support (`activateCovenant`, `authorizeCovenant`, `recordOutcome`).
 * **Edge API**: Hosted on Cloudflare Workers; end-to-end latency depends on the caller and network.
+
+---
+
+## Need help integrating a real release workflow?
+
+The packages remain open source. The [assisted integration offer](https://github.com/vassiliylakhonin/vizier/blob/main/docs/INTEGRATION_OFFER.md)
+scopes paid work for one existing Cloudflare Worker deployment. For a private
+fit check, [email Vassiliy](mailto:vassiliy.lakhonin@gmail.com?subject=Vizier%20integration%20fit%20check) or use the
+[public integration request form](https://github.com/vassiliylakhonin/vizier/issues/new?template=worker-deploy-pilot.yml) with redacted details.
+Describe the workflow, existing control and sandbox availability; do not send
+credentials, tokens, confidential logs or private source code. Scope and fee
+are agreed before work; neither payment nor an API key grants permission.
 
 ---
 
