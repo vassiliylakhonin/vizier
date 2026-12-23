@@ -20,13 +20,13 @@ receipt-verification demo, see the [first-BLOCK walkthrough](https://github.com/
 
 ## ⚡ Quickstart
 
-Requires Node.js 24+. Install the published proxy 0.5.20 and SDK 0.5.18.
+Requires Node.js 24+. Install proxy 0.5.21 and its unchanged SDK dependency 0.5.18. This release updates documentation only.
 For real enforcement, set the integration credential
 `VIZIER_API_KEY` and a distinct client bearer token `VIZIER_PROXY_CLIENT_TOKEN`
 in the operator's protected environment rather than passing secrets on the command line:
 
 ```bash
-npm install @agenda-intelligence/vizier-sdk@0.5.18 @agenda-intelligence/vizier-mcp-proxy@0.5.20
+npm install @agenda-intelligence/vizier-sdk@0.5.18 @agenda-intelligence/vizier-mcp-proxy@0.5.21
 npx --no-install vizier-mcp-proxy \
   --upstream http://localhost:3000/mcp \
   --tools "query_db,execute_command,fetch_api" \
@@ -125,7 +125,7 @@ const proxy = createMcpEnforcementProxy({
 
 * **Loopback by default**: Listens on `127.0.0.1` to prevent unintended external exposure.
 * **Payload size limit**: Enforces a strict 64 KB incoming request body ceiling (`HTTP 413`) to prevent memory exhaustion attacks.
-* **Credential handling (0.5.20)**: Structured startup output reports only whether a client token was generated and the upstream origin, not a configured bearer token or the upstream URL path/query. Startup errors do not echo arbitrary option values or file names. If you omit a client token, the CLI prints a newly generated token once as a separate private bootstrap message on stderr; keep that output private. In automation, configure a token explicitly through the protected environment; do not parse the previous JSON startup token field to configure the agent. Version 0.5.19 prints the token and full upstream URL in its startup record; upgrade to 0.5.20 and keep prior output private.
+* **Credential handling (0.5.20 and later)**: Structured startup output reports only whether a client token was generated and the upstream origin, not a configured bearer token or the upstream URL path/query. Startup errors do not echo arbitrary option values or file names. If you omit a client token, the CLI prints a newly generated token once as a separate private bootstrap message on stderr; keep that output private. In automation, configure a token explicitly through the protected environment; do not parse the previous JSON startup token field to configure the agent. Version 0.5.19 prints the token and full upstream URL in its startup record; upgrade to 0.5.20 or later and keep prior output private.
 
 ---
 
