@@ -85,6 +85,29 @@ const requiredToolArguments = toolInputSchema.required ?? [];
 const argumentLocation = "params.arguments";
 const argumentPlacement = `Put ${requiredToolArguments.join(", ")} inside ${argumentLocation}.`;
 
+// Use the generated input schema, never caller-supplied keys, to name the
+// required fields in brief recovery messages (including clients that hide
+// JSON-RPC error.data). Nullable objects have their own object branch.
+type PublicRequiredSchema = {
+  required?: readonly string[];
+  properties?: Record<string, PublicRequiredSchema | boolean>;
+  anyOf?: readonly (PublicRequiredSchema | boolean)[];
+};
+function requiredObjectKeys(schema: PublicRequiredSchema | boolean | undefined): readonly string[] {
+  if (typeof schema !== "object" || schema === null) return [];
+  return schema.required ?? schema.anyOf?.flatMap(branch => requiredObjectKeys(branch)) ?? [];
+}
+const publicInputSchema: PublicRequiredSchema = toolInputSchema;
+const nestedRequiredKeys = Object.fromEntries(requiredToolArguments.map(key => [
+  key, requiredObjectKeys(publicInputSchema.properties?.[key]),
+]));
+const requiredFieldSummary = `Required child keys: ${Object.entries(nestedRequiredKeys)
+  .filter(([, keys]) => keys.length).map(([key, keys]) => `${key} (${keys.join(", ")})`).join("; ")}. Nullable required fields must be present (use null only when appropriate). Objects such as action.parameters and authority.constraints may be empty, but must be supplied.`;
+const publicRequiredPaths = new Set(requiredToolArguments.flatMap(key => [
+  key, ...(nestedRequiredKeys[key] ?? []).map(child => `${key}.${child}`),
+]));
+const sdkFirstCheckInstruction = "For an SDK client, pass the example as the arguments object, not a JSON-RPC envelope (Python: call_tool(name, arguments=example); TypeScript: callTool({name, arguments: example})).";
+
 const verifyTool = Object.freeze({
   name: "vizier_verify_action",
   title: "Verify Agent Action",
@@ -108,11 +131,11 @@ function verifyToolForOptions(options: TransportOptions, stateless: boolean, rev
     // Clients that don't surface _meta can still find the valid shape here.
     inputSchema: { ...verifyTool.inputSchema, examples: [readiness.example_arguments] },
     description: [
-      `${verifyTool.description} Use params.name = "${verifyTool.name}". ${argumentPlacement} For your first check, pass the synthetic arguments below without a Bearer token and expect BLOCK or REVIEW. Use this sample for evaluation only.`,
+      `${verifyTool.description} Use params.name = "${verifyTool.name}". ${argumentPlacement} For your first check, pass the synthetic arguments below without a Bearer token and expect BLOCK or REVIEW. Use this sample for evaluation only. ${sdkFirstCheckInstruction} ${requiredFieldSummary}`,
       JSON.stringify(readiness.example_arguments),
       grantInstructions(options),
     ].join("\n\n"),
-    _meta: { "com.vizier/readiness": { ...readiness, first_check: firstMcpCheck(stateless, revision) } },
+    _meta: { "com.vizier/readiness": { ...readiness, required_argument_child_keys: nestedRequiredKeys, first_check: firstMcpCheck(stateless, revision) } },
   };
 }
 
@@ -298,6 +321,7 @@ function toolRecovery(request: Request, params: Record<string, unknown>) {
     ...toolDiscoveryHint(stateless, [verifyTool.name], revision),
     argument_location: argumentLocation,
     required_argument_keys: requiredToolArguments,
+    required_argument_child_keys: nestedRequiredKeys,
     first_check: firstMcpCheck(stateless, revision),
   };
 }
@@ -312,6 +336,21 @@ function argumentIssueCategory(issue: z.core.$ZodIssue, input: unknown): McpArgu
       ? (value as Record<PropertyKey, unknown>)[key] : undefined;
   }
   return value === undefined ? "missing_required" : "invalid_type";
+}
+
+// Error.message is visible in SDK exceptions even if a host drops error.data.
+// Keep it useful and bounded. Only schema-owned field names may enter it.
+function argumentRepairMessage(issues: readonly z.core.$ZodIssue[], input: unknown) {
+  const missing = [...new Set(issues
+    .filter(issue => argumentIssueCategory(issue, input) === "missing_required")
+    .map(issue => issue.path.map(String).join("."))
+    .filter(path => publicRequiredPaths.has(path)))];
+  const missingPaths = input === undefined ? [argumentLocation] : missing.map(path => `${argumentLocation}.${path}`);
+  const correction = input === undefined || input === null || typeof input !== "object" || Array.isArray(input)
+    ? `${argumentLocation} must be a JSON object.`
+    : missingPaths.length > 0 ? `Missing required: ${missingPaths.join(", ")}.` : "Correct the invalid fields listed in error.data.issues.";
+  const instruction = "Do not invent real authority or replay the rejected call. For a separate fictional evaluation, copy the tools/list inputSchema example as arguments without a Bearer token; only BLOCK or REVIEW is possible.";
+  return { missingPaths, correction, instruction };
 }
 
 // One verification path for both profiles: authorization, argument validation,
@@ -346,11 +385,12 @@ async function runVerifyTool(
   }
   const parsed = verificationRequestSchema.safeParse(params.arguments);
   if (!parsed.success) {
+    const repair = argumentRepairMessage(parsed.error.issues, params.arguments);
     return {
       kind: "error",
       code: -32602,
       status: 200,
-      message: `Tool arguments failed validation. ${argumentPlacement} See error.data.issues for the fields to fix, or error.data.tool_hint.first_check for the synthetic example.`,
+      message: `Tool arguments failed validation. ${repair.correction} ${argumentPlacement} ${repair.instruction}`,
       failure: "invalid_tool_arguments",
       data: {
         issues: parsed.error.issues.map((issue) => ({
@@ -359,6 +399,7 @@ async function runVerifyTool(
           message: issue.message,
         })),
         issue_categories: [...new Set(parsed.error.issues.map(issue => argumentIssueCategory(issue, params.arguments)))].sort(),
+        argument_repair: { missing_required_paths: repair.missingPaths, correction: repair.correction, instruction: repair.instruction },
         tool_hint: toolRecovery(request, params),
       },
     };

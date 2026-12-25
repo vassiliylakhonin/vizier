@@ -14,6 +14,32 @@ For a checked, copy-paste path with no production account, start with the
 request-hash validation from source-only receipt-JWS verification and includes
 negative tamper checks.
 
+## First call with a generic MCP client
+
+Connect to `/mcp` and run `tools/list`. The `vizier_verify_action` tool
+advertises a complete fictional request in `inputSchema.examples[0]`. Copy
+that object as the tool arguments, not the surrounding JSON-RPC request. For
+example, using the generic Python MCP SDK with an initialized session:
+
+```python
+tools = (await session.list_tools()).tools
+tool = next(t for t in tools if t.name == "vizier_verify_action")
+example = tool.inputSchema["examples"][0]
+result = await session.call_tool(tool.name, arguments=example)
+assert result.structuredContent["decision"] in {"BLOCK", "REVIEW"}
+```
+
+Use a session without an Authorization header for this fictional evaluation.
+The five required objects/fields are `agent`, `principal`, `action`,
+`authority`, and `context`. Required nullable fields are still present
+(e.g., `agent.owner`, `principal`, `context.request_id`, and
+`context.timestamp`); `action.parameters` and `authority.constraints`
+must be objects even when empty. Missing-field errors name the core required
+paths directly in the error message and include structured diagnostics in
+`error.data`. Discovery also provides a profile-specific fictional first
+request under the readiness metadata. No rejected request is automatically
+retried, and the fictional request never grants authority for a real action.
+
 ## Try three local examples
 
 With Node 24+, run `npm ci` and `npm run dev`, then in another terminal:

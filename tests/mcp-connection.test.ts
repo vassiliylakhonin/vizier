@@ -162,6 +162,11 @@ describe("MCP connection recovery", () => {
     expect(intro).toContain("expect BLOCK or REVIEW");
     expect(intro).toContain('params.name = "vizier_verify_action"');
     expect(intro).toContain("inside params.arguments");
+    expect(intro).toContain("Python: call_tool(name, arguments=example)");
+    expect(intro).toContain("TypeScript: callTool({name, arguments: example})");
+    expect(intro).toContain("agent (id, owner)");
+    expect(intro).toContain("action (type, target, parameters)");
+    expect(intro).toContain("context (request_id, timestamp, source)");
     expect(tool.inputSchema.required).toEqual(["agent", "principal", "action", "authority", "context"]);
     expect(tool.inputSchema.examples).toEqual([sample.body.params.arguments]);
     expect(example).toBe(JSON.stringify(sample.body.params.arguments));
@@ -175,6 +180,7 @@ describe("MCP connection recovery", () => {
       expect(rejected.status).toBe(200);
       const rejection = await rejected.json() as {error: {code: number; message: string; data: {
         tool_failure: string; issues?: {path: string[]}[];
+        argument_repair?: { missing_required_paths: string[] };
         tool_hint: {first_check: FirstCheck; automatic_tool_retry: boolean};
       }}};
       expect(rejection.error.code).toBe(-32602);
@@ -184,11 +190,25 @@ describe("MCP connection recovery", () => {
         expect(rejection.error.data.issues).toEqual(expect.arrayContaining([
           expect.objectContaining({path: ["action"]}),
         ]));
+        expect(rejection.error.message).toContain("Missing required: params.arguments.agent");
+        expect(rejection.error.message).toContain("params.arguments.action");
+        expect(rejection.error.message).toContain("tools/list inputSchema example");
+        expect(rejection.error.message).toContain("Do not invent real authority");
+        expect(rejection.error.data.argument_repair?.missing_required_paths).toEqual(
+          tool.inputSchema.required.map(key => `params.arguments.${key}`),
+        );
       }
       const hint = rejection.error.data.tool_hint;
       expect(hint).toMatchObject({
         argument_location: "params.arguments",
         required_argument_keys: tool.inputSchema.required,
+        required_argument_child_keys: {
+          agent: ["id", "owner"],
+          principal: ["id"],
+          action: ["type", "target", "parameters"],
+          authority: ["allowed_actions", "constraints"],
+          context: ["request_id", "timestamp", "source"],
+        },
         first_check: sample,
         automatic_tool_retry: false,
       });
@@ -202,6 +222,59 @@ describe("MCP connection recovery", () => {
     expect(evaluated.error).toBeUndefined();
     expect(["BLOCK", "REVIEW"]).toContain(evaluated.result?.structuredContent.decision);
   });
+  it.each(["session", "stateless"])("identifies missing nested required fields and repairs only the fictional example (%s)", async profile => {
+    const stateless = profile === "stateless";
+    const headers: Record<string, string> = stateless
+      ? { "MCP-Protocol-Version": STATELESS, "Mcp-Method": "tools/call", "Mcp-Name": "vizier_verify_action" }
+      : { "MCP-Protocol-Version": VERSION };
+    const params = { name: "vizier_verify_action", ...(stateless ? { _meta: meta } : {}) };
+    const incomplete = {
+      agent: { id: "private-agent-id" },
+      principal: null, // a required nullable field, intentionally present
+      action: { type: "purchase", target: "private-target", "private-field": true },
+      authority: { allowed_actions: [] },
+      context: { source: "mcp", timestamp: null },
+    };
+    for (const arguments_ of [undefined, null, [], incomplete]) {
+      const response = await handleHttpRequest(post("tools/call", { ...params,
+        ...(arguments_ !== undefined ? { arguments: arguments_ } : {}) }, headers));
+      expect(response.status).toBe(200);
+      const { error } = await response.json() as { error: { code: number; message: string; data: {
+        argument_repair: { missing_required_paths: string[] };
+        tool_hint: { automatic_tool_retry: boolean; first_check: ReturnType<typeof import("../src/transport/onboarding").firstMcpCheck> };
+      } } };
+      expect(error.code).toBe(-32602);
+      expect(error.message).not.toContain("private-");
+      expect(error.data.tool_hint.automatic_tool_retry).toBe(false);
+      if (arguments_ === incomplete) {
+        const expectedPaths = ["agent.owner", "action.parameters", "authority.constraints", "context.request_id"]
+          .map(path => `params.arguments.${path}`);
+        expect(error.data.argument_repair.missing_required_paths).toEqual(expectedPaths);
+        for (const path of expectedPaths) expect(error.message).toContain(path);
+        expect(error.message).not.toContain("params.arguments.principal");
+        expect(error.message).not.toContain("params.arguments.context.timestamp");
+      } else {
+        expect(error.message).toContain("params.arguments must be a JSON object.");
+        expect(error.data.argument_repair.missing_required_paths).toEqual(
+          arguments_ === undefined ? ["params.arguments"] : [],
+        );
+      }
+      const sample = error.data.tool_hint.first_check;
+      const checked = await handleHttpRequest(new Request(`https://vizier.example${sample.endpoint}`, {
+        method: sample.method, headers: sample.headers, body: JSON.stringify(sample.body),
+      }));
+      expect(checked.status).toBe(200);
+      expect(await checked.json()).toMatchObject({
+        result: { isError: false, structuredContent: { decision: expect.stringMatching(/^(BLOCK|REVIEW)$/) } },
+      });
+    }
+    const refused = await handleHttpRequest(post("tools/call", { ...params, arguments: incomplete }, {
+      ...headers, Authorization: "Bearer wrong-token",
+    }), { apiKey: "configured-enforcement-key" });
+    expect(refused.status).toBe(401);
+    expect(await refused.json()).toMatchObject({ error: { code: -32001, data: { tool_failure: "invalid_credential" } } });
+  });
+
   it("provides executable read-only recovery requests for the remaining mixed-profile failure", async () => {
     const response = await handleHttpRequest(post("server/discover", {}));
     expect(response.status).toBe(200);
