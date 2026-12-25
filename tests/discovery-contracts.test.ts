@@ -306,6 +306,59 @@ describe("machine-readable discovery contracts", () => {
     expect((await publicMap.text()).match(/<loc>[^<]+<\/loc>/g)).toEqual([`<loc>${publicOrigin}/</loc>`]);
   });
 
+  it("serves identical canonical HTML to browsers and search inspection, with JSON and HEAD compatibility", async () => {
+    const browser = "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    const inspection = browser + " (compatible; Google-InspectionTool/1.0)";
+    const request = (headers: HeadersInit, method = "GET", path = "/") =>
+      handleHttpRequest(new Request(PUBLISHED_ORIGIN + path, { headers, method }));
+    const baseline = await request({ accept: "text/html", "user-agent": browser });
+    const html = await baseline.text();
+    for (const headers of [
+      { "user-agent": inspection },
+      { "user-agent": inspection, accept: "*/*" },
+      { "user-agent": "Mozilla/5.0 (compatible; Google-InspectionTool/1.0)", accept: "*/*" },
+      { "user-agent": browser + " (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", accept: "*/*" },
+      { "user-agent": "Mozilla/5.0 (compatible; bingbot/2.0)", accept: "*/*" },
+      { "user-agent": browser, accept: "*/*" },
+      { "sec-fetch-dest": "document", accept: "*/*" },
+    ] as HeadersInit[]) {
+      const response = await request(headers);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("text/html");
+      expect(response.headers.get("vary")).toBe("Accept, User-Agent, Sec-Fetch-Dest");
+      expect(await response.text()).toBe(html);
+      const head = await request(headers, "HEAD");
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-type")).toBe(response.headers.get("content-type"));
+      expect(head.headers.get("vary")).toBe(response.headers.get("vary"));
+      expect(await head.text()).toBe("");
+    }
+    for (const headers of [
+      {}, { accept: "*/*" }, { accept: "application/json" },
+      { "user-agent": inspection, accept: "application/json" },
+      { "user-agent": browser, "sec-fetch-dest": "empty", accept: "*/*" },
+      { "user-agent": inspection, accept: "text/html;q=0,*/*" },
+      { "user-agent": browser, accept: "image/png" },
+    ] as HeadersInit[]) {
+      const response = await request(headers);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("application/json");
+      expect(await response.json()).toBeTruthy();
+      const head = await request(headers, "HEAD");
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-type")).toBe(response.headers.get("content-type"));
+      expect(await head.text()).toBe("");
+    }
+    for (const path of ["/robots.txt", "/sitemap.xml", "/playground"]) {
+      const response = await request({}, "GET", path);
+      const head = await request({}, "HEAD", path);
+      expect(response.status).toBe(200);
+      expect(head.status).toBe(response.status);
+      expect(head.headers.get("content-type")).toBe(response.headers.get("content-type"));
+      expect(await head.text()).toBe("");
+    }
+  });
+
   it("runs the published first MCP check against the serving grant policy", async () => {
     const {headers, body} = firstMcpCheck();
     const response = await handleHttpRequest(new Request(ORIGIN + "/mcp", {
