@@ -9,7 +9,7 @@ export const PUBLIC_HOME_VARY = "Accept, User-Agent, Sec-Fetch-Dest";
 export function wantsPublicHomeHtml(request: Request): boolean {
   const accept = request.headers.get("accept")?.trim() || "*/*";
   const ranges = accept.split(",").map(range => {
-    const [mime, ...parameters] = range.trim().toLowerCase().split(";");
+    const [mime = "", ...parameters] = range.trim().toLowerCase().split(";");
     const q = parameters.find(parameter => /^\s*q\s*=/.test(parameter));
     const quality = q === undefined ? 1 : Number(q.split("=")[1]);
     return { mime: mime.trim(), accepted: quality > 0 && quality <= 1 };
