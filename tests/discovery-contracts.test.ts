@@ -309,7 +309,7 @@ describe("machine-readable discovery contracts", () => {
   it("serves identical canonical HTML to browsers and search inspection, with JSON and HEAD compatibility", async () => {
     const browser = "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
     const inspection = browser + " (compatible; Google-InspectionTool/1.0)";
-    const request = (headers: HeadersInit, method = "GET", path = "/") =>
+    const request = (headers: Record<string, string>, method = "GET", path = "/") =>
       handleHttpRequest(new Request(PUBLISHED_ORIGIN + path, { headers, method }));
     const baseline = await request({ accept: "text/html", "user-agent": browser });
     const html = await baseline.text();
@@ -321,7 +321,7 @@ describe("machine-readable discovery contracts", () => {
       { "user-agent": "Mozilla/5.0 (compatible; bingbot/2.0)", accept: "*/*" },
       { "user-agent": browser, accept: "*/*" },
       { "sec-fetch-dest": "document", accept: "*/*" },
-    ] as HeadersInit[]) {
+    ] as Record<string, string>[]) {
       const response = await request(headers);
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toContain("text/html");
@@ -339,7 +339,7 @@ describe("machine-readable discovery contracts", () => {
       { "user-agent": browser, "sec-fetch-dest": "empty", accept: "*/*" },
       { "user-agent": inspection, accept: "text/html;q=0,*/*" },
       { "user-agent": browser, accept: "image/png" },
-    ] as HeadersInit[]) {
+    ] as Record<string, string>[]) {
       const response = await request(headers);
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toContain("application/json");
