@@ -35,6 +35,8 @@ Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring pe
 
 ## Quick start
 
+The canonical public home serves the same playground HTML to a browser document navigation or recognized search crawler when it sends a broad or missing Accept header. Explicit `application/json` requests and generic API clients retain JSON discovery; `/playground` is always HTML. This does not affect authorization or MCP method handling.
+
 Try [the browser playground](https://vizier.agendamcp.dpdns.org/playground), or run the
 [reproducible first-BLOCK walkthrough](docs/FIRST_BLOCK.md). It starts a disposable
 local Worker, sends the same request through the TypeScript and Python clients,

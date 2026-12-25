@@ -74,6 +74,7 @@ import { createJwks, maybeSignAgentCard } from "./jws";
 import { SERVICE_VERSION } from "../version";
 import { createOpenApiDocument } from "./openapi";
 import { createPlaygroundHtml } from "./playground";
+import { PUBLIC_HOME_VARY, wantsPublicHomeHtml } from "./public-home-negotiation";
 import { createConsoleHtml } from "../console/index";
 import { handleChatCompletions, handleModels } from "../proxy/index";
 import {
@@ -1458,17 +1459,20 @@ async function handleHttpRequestInner(
         },
       });
     }
-    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/playground")) {
+    if ((request.method === "GET" || request.method === "HEAD") && (url.pathname === "/" || url.pathname === "/playground")) {
+      const canonicalHome = url.origin === "https://vizier.agendamcp.dpdns.org" && url.pathname === "/";
+      const vary = canonicalHome ? PUBLIC_HOME_VARY : "Accept";
       const accept = request.headers.get("accept") ?? "";
-      if (url.pathname === "/playground" || accept.includes("text/html")) {
-        return new Response(createPlaygroundHtml(url.origin, resolveSignedGrantMode(options), publicOrigin), {
+      const html = url.pathname === "/playground" || (canonicalHome ? wantsPublicHomeHtml(request) : accept.includes("text/html"));
+      if (html) {
+        return new Response(request.method === "HEAD" ? null : createPlaygroundHtml(url.origin, resolveSignedGrantMode(options), publicOrigin), {
           status: 200,
-          headers: { "Content-Type": "text/html; charset=utf-8", Vary: "Accept" },
+          headers: { "Content-Type": "text/html; charset=utf-8", Vary: vary },
         });
       }
       const response = rootDocument();
-      response.headers.set("Vary", "Accept");
-      return response;
+      response.headers.set("Vary", vary);
+      return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
     }
     if (request.method === "GET" && (url.pathname === "/console" || url.pathname === "/dashboard")) {
       // One nonce per response: the console's only inline script carries it
@@ -1497,15 +1501,15 @@ async function handleHttpRequestInner(
         headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
       });
     }
-    if (request.method === "GET" && url.pathname === "/robots.txt") {
-      return new Response(createVizierRobotsTxt(url.origin, publicOrigin), {
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/robots.txt") {
+      return new Response(request.method === "HEAD" ? null : createVizierRobotsTxt(url.origin, publicOrigin), {
         status: 200,
         headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" },
       });
     }
-    if (request.method === "GET" && url.pathname === "/sitemap.xml") {
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/sitemap.xml") {
       if (publicOrigin !== url.origin) return Response.redirect(`${publicOrigin}/sitemap.xml`, 308);
-      return new Response(createVizierSitemap(publicOrigin), {
+      return new Response(request.method === "HEAD" ? null : createVizierSitemap(publicOrigin), {
         status: 200,
         headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" },
       });
