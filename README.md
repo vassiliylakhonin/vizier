@@ -350,6 +350,10 @@ unstamped result is unknown, not a match.
 
 For bugs or integration questions, [open an issue](https://github.com/vassiliylakhonin/vizier/issues). Include a sanitized request, SDK version, expected decision, and actual result. Never include API keys, private keys, grants, or approval tokens. Reproducible policy cases, adapter examples, and documentation fixes are useful contributions.
 
+## Research reproducibility and citation
+
+The [Vizier Signed Agent Authorization reproducibility package](https://doi.org/10.5281/zenodo.25662451) archives twelve synthetic pre-action scenarios using the pinned SDK **0.5.18**, mocked transport and ephemeral signing. It is a separately versioned supplemental software artifact, not a publication of the current SDK, a security certification or a production authorization test. See [CITATION.cff](CITATION.cff) for citation metadata; cite the SDK version actually used in your work.
+
 ## License
 
 [MIT License](LICENSE).

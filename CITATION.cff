@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "Cite the Vizier SDK version used in your work. For the archived synthetic pre-action experiment, cite the supplemental software reference below."
+title: Vizier
+type: software
+authors:
+  - given-names: Vassiliy
+    family-names: Lakhonin
+    orcid: https://orcid.org/0000-0002-7967-8150
+repository-code: https://github.com/vassiliylakhonin/vizier
+license: MIT
+references:
+  - type: software
+    title: "Vizier Signed Agent Authorization: synthetic pre-action regression and reproducibility package"
+    authors:
+      - given-names: Vassiliy
+        family-names: Lakhonin
+        orcid: https://orcid.org/0000-0002-7967-8150
+    doi: 10.5281/zenodo.25662451
+    version: "0.5.18"
+    year: 2026
