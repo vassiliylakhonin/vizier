@@ -453,3 +453,32 @@ describe('bounded MCP negotiation observations', () => {
     } finally {log.mockRestore()}
   });
 });
+
+describe("First-call argument envelope guidance", () => {
+  it.each(["session", "stateless"])("explains common wrapper mistakes without unwrapping or evaluating (%s)", async profile => {
+    const stateless = profile === "stateless";
+    const headers: Record<string, string> = stateless
+      ? { "MCP-Protocol-Version": STATELESS, "Mcp-Method": "tools/call", "Mcp-Name": "vizier_verify_action" }
+      : { "MCP-Protocol-Version": VERSION };
+    const params = { name: "vizier_verify_action", ...(stateless ? { _meta: meta } : {}) };
+    const fixture = {agent:{id:"private-canary",owner:"owner"}};
+    const cases: [unknown,string][] = [
+      [JSON.stringify(fixture), "JSON string"],
+      [{jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"vizier_verify_action",arguments:fixture}}, "nested JSON-RPC envelope"],
+      [{name:"vizier_verify_action",arguments:fixture}, "SDK call wrapper"],
+      [{request:fixture}, "request wrapper"],
+      [{input:fixture}, "input wrapper"],
+    ];
+    for (const [arguments_, explanation] of cases) {
+      const response = await handleHttpRequest(post("tools/call",{...params,arguments:arguments_},headers));
+      expect(response.status).toBe(200);
+      const result=await response.json() as {error:{code:number;message:string;data:{tool_hint:{automatic_tool_retry:boolean}}};result?:unknown};
+      expect(result.error.code).toBe(-32602);
+      expect(result.result).toBeUndefined();
+      expect(result.error.message).toContain(explanation);
+      expect(result.error.message).toContain("params.arguments");
+      expect(result.error.message).not.toContain("private-canary");
+      expect(result.error.data.tool_hint.automatic_tool_retry).toBe(false);
+    }
+  });
+});
