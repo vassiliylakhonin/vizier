@@ -338,6 +338,24 @@ function argumentIssueCategory(issue: z.core.$ZodIssue, input: unknown): McpArgu
   return value === undefined ? "missing_required" : "invalid_type";
 }
 
+// Recognize common first-call wrappers only to explain the mistake. Never
+// unwrap, deserialize, fill in authority, or automatically evaluate input.
+function argumentEnvelopeHint(input: unknown): string {
+  if (typeof input === "string") return "A JSON string is not an arguments object. Pass your object to the SDK before serializing the outer JSON-RPC request once.";
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return "";
+  const object = input as Record<string, unknown>;
+  if (Object.hasOwn(object, "jsonrpc") && object.method === "tools/call" && Object.hasOwn(object, "params")) {
+    return "Do not pass a nested JSON-RPC envelope as arguments. Pass only the inner params.arguments object in the outer call.";
+  }
+  if (Object.hasOwn(object, "name") && Object.hasOwn(object, "arguments")) {
+    return "Do not pass the SDK call wrapper as arguments. Put the tool name in the SDK name field and pass only its arguments object separately.";
+  }
+  const keys = Object.keys(object);
+  if (keys.length === 1 && keys[0] === "request") return "Do not put the verification fields inside a request wrapper. Put the fields directly in params.arguments.";
+  if (keys.length === 1 && keys[0] === "input") return "Do not put the verification fields inside an input wrapper. Put the fields directly in params.arguments.";
+  return "";
+}
+
 // Error.message is visible in SDK exceptions even if a host drops error.data.
 // Keep it useful and bounded. Only schema-owned field names may enter it.
 function argumentRepairMessage(issues: readonly z.core.$ZodIssue[], input: unknown) {
@@ -346,9 +364,10 @@ function argumentRepairMessage(issues: readonly z.core.$ZodIssue[], input: unkno
     .map(issue => issue.path.map(String).join("."))
     .filter(path => publicRequiredPaths.has(path)))];
   const missingPaths = input === undefined ? [argumentLocation] : missing.map(path => `${argumentLocation}.${path}`);
-  const correction = input === undefined || input === null || typeof input !== "object" || Array.isArray(input)
+  const fieldCorrection = input === undefined || input === null || typeof input !== "object" || Array.isArray(input)
     ? `${argumentLocation} must be a JSON object.`
     : missingPaths.length > 0 ? `Missing required: ${missingPaths.join(", ")}.` : "Correct the invalid fields listed in error.data.issues.";
+  const correction = [fieldCorrection, argumentEnvelopeHint(input)].filter(Boolean).join(" ");
   const instruction = "Do not invent real authority or replay the rejected call. For a separate fictional evaluation, copy the tools/list inputSchema example as arguments without a Bearer token; only BLOCK or REVIEW is possible.";
   return { missingPaths, correction, instruction };
 }
