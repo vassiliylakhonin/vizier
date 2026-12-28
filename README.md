@@ -58,6 +58,21 @@ source. The [published-package path](docs/FIRST_BLOCK.md#published-clients) runs
 the same signed checks against the released clients, npm `0.5.18` and PyPI
 `vizier-guard 0.3.5`.
 
+`/.well-known/agent-card.json` and its `/.well-known/agent.json` alias publish
+signed A2A metadata. For an authenticated content comparison, compute SHA-256
+over RFC 8785 canonical JSON after removing the top-level `signatures` array,
+then verify each ES256 JWS independently against the same-origin
+`/.well-known/jwks.json` key with the matching `kid`. A changed signature alone
+does not imply changed content: ECDSA signatures may use randomized nonces.
+The canonical hosted endpoint memoizes the validated public signature in the
+existing D1 database, including the protected header, canonical payload and
+full public key in the cache identity. A completed migration and available D1
+allow concurrent readers of identical inputs to share one signature; a missing
+migration, noncanonical host or database failure falls back to a fresh valid
+signature rather than an unsigned card. This is not an identity certification,
+new authorization capability, or promise of byte-identical signatures in every
+environment. No private key is persisted by this cache.
+
 The remote HTTP registry entry is `io.github.vassiliylakhonin/vizier`. The
 Python stdio connector is listed separately as
 [`io.github.vassiliylakhonin/vizier-guard`](packages/python-sdk/server.json).

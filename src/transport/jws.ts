@@ -1,9 +1,11 @@
 import {
+  base64urlDecode,
   base64urlEncode,
   canonicalizeJson,
   privateJwkFromString,
   publicJwkFromPrivate,
 } from "../crypto/jws";
+import type { D1Database } from "@cloudflare/workers-types";
 
 export {
   base64urlEncode,
@@ -43,6 +45,7 @@ function jwksUrlFromCard(card: Readonly<Record<string, unknown>>): string {
 export async function signAgentCard(
   card: Readonly<Record<string, unknown>>,
   signingKey: string,
+  cache?: D1Database,
 ): Promise<Readonly<Record<string, unknown>>> {
   const privateJwk = privateJwkFromString(signingKey);
   const publicJwk = publicJwkFromPrivate(signingKey);
@@ -63,7 +66,8 @@ export async function signAgentCard(
   const encodedPayload = base64urlEncode(
     TEXT_ENCODER.encode(canonicalizeJson(unsignedCard)),
   );
-  const signingInput = TEXT_ENCODER.encode(`${encodedHeader}.${encodedPayload}`);
+  const signingInputText = `${encodedHeader}.${encodedPayload}`;
+  const signingInput = TEXT_ENCODER.encode(signingInputText);
 
   const cryptoKey = await crypto.subtle.importKey(
     "jwk",
@@ -72,29 +76,106 @@ export async function signAgentCard(
     false,
     ["sign"],
   );
-  const signature = await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" },
-    cryptoKey,
-    signingInput,
+  // Import the configured private key even on a cache hit. A malformed
+  // configuration must still fail closed, not hide behind an old signature.
+  const verifyKey = await crypto.subtle.importKey(
+    "jwk",
+    publicJwk,
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["verify"],
   );
-
-  return {
-    ...unsignedCard,
-    signatures: [
-      {
-        protected: encodedHeader,
-        signature: base64urlEncode(new Uint8Array(signature)),
-      },
-    ],
+  const algorithm = { name: "ECDSA", hash: "SHA-256" };
+  const validSignature = async (value: string): Promise<boolean> => {
+    try {
+      // ES256 JWS is a fixed-width 64-byte P1363 signature.
+      if (!/^[A-Za-z0-9_-]{86}$/.test(value)) return false;
+      const bytes = base64urlDecode(value);
+      return bytes.length === 64 && base64urlEncode(bytes) === value &&
+        await crypto.subtle.verify(algorithm, verifyKey, bytes, signingInput);
+    } catch {
+      return false;
+    }
   };
+  const cardWithSignature = (signature: string): Readonly<Record<string, unknown>> => ({
+    ...unsignedCard,
+    signatures: [{ protected: encodedHeader, signature }],
+  });
+
+  // The HTTP entry point supplies D1 only for the canonical, static card. The
+  // key covers the exact signed input and every public JWK field (including
+  // coordinates), so even rotation reusing kid cannot hit an old signature.
+  const cacheKey = cache === undefined ? undefined : base64urlEncode(new Uint8Array(
+    await crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(canonicalizeJson({
+      purpose: "vizier-agent-card-signature-v1",
+      signing_input: signingInputText,
+      public_jwk: publicJwk,
+    }))),
+  ));
+  const readCached = async (): Promise<string | null> => {
+    if (cache === undefined || cacheKey === undefined) return null;
+    const entry = await cache.prepare(
+      "SELECT signature FROM public_agent_card_signatures WHERE cache_key = ?",
+    ).bind(cacheKey).first<{ signature: string }>();
+    return entry?.signature ?? null;
+  };
+
+  let cacheAvailable = cache !== undefined;
+  let stored: string | null = null;
+  if (cacheAvailable) {
+    try {
+      stored = await readCached();
+      if (stored !== null && await validSignature(stored)) {
+        return cardWithSignature(stored);
+      }
+    } catch {
+      // Missing migration, unavailable D1 or exhausted quota: discovery
+      // remains signed. Never substitute an unsigned card or weaken checks.
+      cacheAvailable = false;
+    }
+  }
+
+  const signature = base64urlEncode(new Uint8Array(
+    await crypto.subtle.sign(algorithm, cryptoKey, signingInput),
+  ));
+  if (!await validSignature(signature)) {
+    throw new Error("Agent Card signature does not match its published key.");
+  }
+
+  if (cacheAvailable && cache !== undefined && cacheKey !== undefined) {
+    try {
+      if (stored === null) {
+        // Simultaneous cold starts compete on one unique key. Return the
+        // stored winner, not each isolate's randomized fresh signature.
+        await cache.prepare(
+          "INSERT OR IGNORE INTO public_agent_card_signatures (cache_key, signature) VALUES (?, ?)",
+        ).bind(cacheKey, signature).run();
+      } else {
+        // Repair only the same invalid value we observed, without overwriting
+        // a valid replacement that another request may already have stored.
+        await cache.prepare(
+          "UPDATE public_agent_card_signatures SET signature = ? WHERE cache_key = ? AND signature = ?",
+        ).bind(signature, cacheKey, stored).run();
+      }
+      const winner = await readCached();
+      if (winner !== null && await validSignature(winner)) {
+        return cardWithSignature(winner);
+      }
+    } catch {
+      // Same signed fallback as a failed read; no retry loop or new service.
+    }
+  }
+
+  return cardWithSignature(signature);
 }
 
 export async function maybeSignAgentCard(
   card: Readonly<Record<string, unknown>>,
   signingKey?: string,
+  cache?: D1Database,
 ): Promise<Readonly<Record<string, unknown>>> {
   if (signingKey === undefined || signingKey.length === 0) {
     return card;
   }
-  return signAgentCard(card, signingKey);
+  return signAgentCard(card, signingKey, cache);
 }

@@ -131,7 +131,7 @@ const REQUEST_GUIDANCE = Object.freeze({
                 },
               },
               context: {
-                request_id: "allow-example-01",
+                request_id: "unsigned-example-01",
                 timestamp: null,
                 source: "a2a",
               },
@@ -171,6 +171,7 @@ export function createAgentCard(origin: string): Readonly<Record<string, unknown
     ],
     version: SERVICE_VERSION,
     documentationUrl: `${origin}/playground#missing-grant`,
+    iconUrl: `${origin}/favicon.svg`,
     capabilities: {
       streaming: false,
       pushNotifications: false,
@@ -182,6 +183,9 @@ export function createAgentCard(origin: string): Readonly<Record<string, unknown
           required: false,
           params: {
             a2a_send_message_example: REQUEST_GUIDANCE.example_request,
+            a2a_example_expected_anonymous_result: "No owner-signed grant: BLOCK in required-grant mode; otherwise REVIEW or BLOCK. Never ALLOW. No tool executes.",
+            a2a_missing_grant_demo_text: VIZIER_CATALOG_EXAMPLE,
+            agent_card_signature_verification: "Verify the ES256 JWS against the matching same-origin JWKS key. Compare SHA-256 of the RFC 8785 canonical card without signatures, not a digest of the signed representation.",
             evaluation_boundary: "Anonymous A2A calls return evaluation-only decisions, never ALLOW. Authenticated enforcement requires an integration credential and a distinct receipt.",
             price: "Anonymous A2A evaluation is free; no paid enforcement price is asserted by this card.",
             zero_retention_guarantee: false,
