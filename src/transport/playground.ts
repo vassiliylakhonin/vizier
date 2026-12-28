@@ -288,6 +288,7 @@ export function createPlaygroundHtml(
       <a href="/docs">Docs (JSON)</a>
       <a href="/openapi.json">OpenAPI 3.1</a>
       <a href="/.well-known/agent-card.json">A2A Card</a>
+      <a href="https://a2aregistry.org/agents/54e9c412-c8ed-448e-8b9f-bd5b200db009/">A2A Registry record</a>
       <a href="/.well-known/mcp.json">MCP Manifest</a>
       <a href="https://github.com/vassiliylakhonin/vizier" target="_blank">GitHub</a>
     </nav>

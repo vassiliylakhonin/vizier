@@ -4,7 +4,7 @@
 
 **Signed authorization for AI agent tool calls.** Check what an agent is allowed to do before its tool runs; no LLM makes the authorization decision.
 
-[**Try a blocked action in the playground**](https://vizier.agendamcp.dpdns.org/playground#missing-grant) · [**Run the local demo**](#quick-start) · [**Protect an MCP tool**](#enforce-authorization-on-your-own-mcp-tools) · [**Connect OpenCode V2**](#opencode-v2)
+[**Try a blocked action in the playground**](https://vizier.agendamcp.dpdns.org/playground#missing-grant) · [**Run the local demo**](#quick-start) · [**Protect an MCP tool**](#enforce-authorization-on-your-own-mcp-tools) · [**Connect OpenCode V2**](#opencode-v2) · [**A2A Registry record**](https://a2aregistry.org/agents/54e9c412-c8ed-448e-8b9f-bd5b200db009/)
 
 Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring permissions** and deterministic policies. It returns `ALLOW`, `BLOCK`, or `REVIEW` with a receipt tied to the exact request. A trusted guard enforces the decision; Vizier does not execute the action.
 

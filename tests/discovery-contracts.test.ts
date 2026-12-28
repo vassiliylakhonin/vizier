@@ -291,6 +291,7 @@ describe("machine-readable discovery contracts", () => {
         expect(html).toContain('<meta name="description"');
         expect(html).toContain(`id="mcp-url" value="${publicOrigin}/mcp"`);
         expect(html).toContain("<code>vizier_verify_action</code>");
+        expect(html).toContain('href="https://a2aregistry.org/agents/54e9c412-c8ed-448e-8b9f-bd5b200db009/">A2A Registry record</a>');
         expect(html).toContain("Run the missing-grant example");
         expect(html).toContain("Run synthetic MCP check");
         expect(html).toContain("Copy the complete stateless MCP command");
