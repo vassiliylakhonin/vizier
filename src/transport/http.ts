@@ -1614,6 +1614,10 @@ async function handleHttpRequestInner(
       const card = await maybeSignAgentCard(
         createAgentCard(url.origin),
         options.agentCardSigningKey,
+        // Only the canonical published card can populate this table. Other
+        // origins (including local/test hosts) retain the fresh-sign fallback,
+        // so a supplied Host cannot create arbitrary persistent cache entries.
+        url.origin === "https://vizier.agendamcp.dpdns.org" ? options.db : undefined,
       );
       return jsonResponse(card, 200, {
         "Cache-Control": "public, max-age=300",

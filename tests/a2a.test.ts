@@ -483,14 +483,32 @@ describe("A2A card intake and authority boundary", () => {
     const extension = capabilities.extensions[0]!.params;
     expect(card.description as string).toContain("No LLM decides");
     expect(extension.evaluation_boundary).toContain("never ALLOW");
+    expect(extension.a2a_example_expected_anonymous_result).toContain("Never ALLOW");
+    expect(extension.a2a_missing_grant_demo_text).toBe(VIZIER_CATALOG_EXAMPLE);
+    const required = await handleA2aRequest(
+      anonymousRpcRequest(extension.a2a_send_message_example),
+      { apiKey: TEST_API_KEY, signedGrantModeSource: "required" },
+    );
+    expect(await required.json()).toMatchObject({
+      result: { task: { artifacts: [{ parts: [{ data: {
+        decision: "BLOCK", reason_codes: expect.arrayContaining(["GRANT_REQUIRED"]),
+      } }] }] } },
+    });
     const response = await handleA2aRequest(anonymousRpcRequest(extension.a2a_send_message_example));
     const body = (await response.json()) as {
       result?: {
-        task?: { status?: { state?: string } };
+        task?: {
+          status?: { state?: string };
+          artifacts?: Array<{ parts: Array<{ data: { decision: string } }> }>;
+        };
         status?: { state?: string };
       };
     };
     expect(body.result?.task?.status?.state ?? body.result?.status?.state).toBe("TASK_STATE_COMPLETED");
+    expect(body.result?.task?.artifacts?.[0]?.parts[0]?.data.decision).toBe("REVIEW");
+    const icon = await handleHttpRequest(new Request(card.iconUrl as string));
+    expect(icon.status).toBe(200);
+    expect(icon.headers.get("Content-Type")).toContain("image/svg+xml");
   });
 });
 
