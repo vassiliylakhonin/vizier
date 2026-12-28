@@ -144,6 +144,7 @@ describe("MCP 2026-07-28 Streamable HTTP", () => {
       result: {
         tools: Array<{
           name: string;
+          description: string;
           inputSchema: { $schema?: string; type?: string };
           outputSchema: { $schema?: string; type?: string; required?: string[] };
         }>;
@@ -152,6 +153,10 @@ describe("MCP 2026-07-28 Streamable HTTP", () => {
 
     expect(body.result.tools).toHaveLength(1);
     expect(body.result.tools[0]?.name).toBe("vizier_verify_action");
+    expect(body.result.tools[0]?.description).toContain("Before a purchase, deployment or other external action");
+    expect(body.result.tools[0]?.description).toContain("request-bound receipt");
+    expect(body.result.tools[0]?.description).toContain("not whether a downstream action completed");
+    expect(body.result.tools[0]?.description).toContain("Anonymous evaluation never authorizes ALLOW");
     expect(body.result.tools[0]?.inputSchema.type).toBe("object");
     expect(body.result.tools[0]?.inputSchema.$schema).toContain("2020-12");
     expect(body.result.tools[0]?.outputSchema.type).toBe("object");

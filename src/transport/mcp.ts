@@ -112,7 +112,7 @@ const verifyTool = Object.freeze({
   name: "vizier_verify_action",
   title: "Verify Agent Action",
   description:
-    "Evaluate whether an AI agent should be allowed to perform a proposed action.",
+    "Before a purchase, deployment or other external action, check whether an AI agent has delegated authority for the exact action and target. Supply agent, principal, proposed action, authority, context and the real signed grant where required. Get ALLOW, REVIEW or BLOCK, reason codes and a request-bound receipt. This checks authorization, not whether a downstream action completed; it does not execute the action. Anonymous evaluation never authorizes ALLOW.",
   inputSchema: toolInputSchema,
   outputSchema: z.toJSONSchema(verificationResponseSchema, { target: "draft-2020-12" }),
   annotations: {
