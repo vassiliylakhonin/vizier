@@ -8,11 +8,13 @@ describe("playground guidance in required grant mode", () => {
     expect(html).toContain('<link rel="canonical" href="https://vizier.example/">');
     expect(html).toContain('<meta property="og:type" content="website">');
     expect(html).toContain('<meta property="og:title" content="AI Agent Action Authorization | Vizier">');
-    expect(html).toContain('<meta property="og:description" content="Evaluate a proposed AI agent action against delegated authority, target rules and spending limits. Connect Vizier over MCP or use the playground.">');
+    expect(html).toContain('<meta property="og:description" content="Check signed AI agent permissions before a tool call or deployment. Get ALLOW, REVIEW or BLOCK with reasons; try a free missing-grant example.">');
     expect(html).toContain('<header class="header">');
     expect(html).toContain('<nav class="links" aria-label="Primary navigation">');
     expect(html).toContain('<main>');
     expect(html).toContain('id="missing-grant"');
+    expect(html).toContain("Can this AI agent act without a signed grant?");
+    expect(html).toContain("request-bound receipt");
     expect(html.indexOf('id="guard-one-release"')).toBeGreaterThan(html.indexOf('id="missing-grant"'));
     expect(html.indexOf('id="connect-mcp"')).toBeGreaterThan(html.indexOf('id="guard-one-release"'));
     expect(html).toContain("WORKER_DEPLOY_PILOT.md");

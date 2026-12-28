@@ -23,13 +23,13 @@ export function createPlaygroundHtml(
       ? "The deployment's grant policy is misconfigured. Evaluations fail closed; the operator must repair the configuration."
       : "Anonymous caller-supplied authority cannot authorize ALLOW. Other failed checks can produce BLOCK; unresolved authority or risk requires REVIEW.";
   const pageTitle = "AI Agent Action Authorization | Vizier";
-  const pageDescription = "Evaluate a proposed AI agent action against delegated authority, target rules and spending limits. Connect Vizier over MCP or use the playground.";
+  const pageDescription = "Check signed AI agent permissions before a tool call or deployment. Get ALLOW, REVIEW or BLOCK with reasons; try a free missing-grant example.";
   const structuredData = {
     "@context": "https://schema.org",
     "@type": ["SoftwareApplication", "WebAPI"],
     name: "Vizier",
     url: `${publicOrigin}/`,
-    description: "Checks proposed AI agent actions against delegated authority, target rules and spending limits before execution.",
+    description: "Checks whether a proposed AI agent action fits delegated authority, target rules and limits; returns reason codes and a request-bound receipt. Anonymous evaluation never authorizes ALLOW.",
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
     featureList: "Evaluates proposed actions; does not execute them. The operator integration must enforce the decision.",
@@ -282,7 +282,7 @@ export function createPlaygroundHtml(
   <header class="header">
     <div class="logo-group">
       <h1>Vizier Action Firewall</h1>
-      <p>Evaluate a proposed action against delegated authority and policy before execution.</p>
+      <p>Check whether your AI agent has permission to perform an exact action before it executes. Get a policy decision, reasons and a request-bound receipt.</p>
     </div>
     <nav class="links" aria-label="Primary navigation">
       <a href="/docs">Docs (JSON)</a>
@@ -296,7 +296,7 @@ export function createPlaygroundHtml(
 
   <main>
   <section class="card" id="missing-grant" aria-labelledby="missing-grant-title">
-    <h2 id="missing-grant-title">Check a proposed action</h2>
+    <h2 id="missing-grant-title">Can this AI agent act without a signed grant?</h2>
     <p>See how Vizier decides on one proposed agent action. The free example is a fictional purchase inside its spending limit, sent with no signed grant. No API key or install needed. Nothing is executed.</p>
     <button type="button" class="primary" onclick="runGrantExample()">Run the missing-grant example</button>
     <p id="grant-example-result" class="status" role="status">Expected: BLOCK with GRANT_REQUIRED. Without a principal-signed grant, an anonymous check never returns ALLOW, even inside the limit. This BLOCK means the grant is missing, not that the action is bad.</p>
