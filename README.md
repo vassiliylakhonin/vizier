@@ -15,6 +15,8 @@ Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring pe
 [![Release](https://img.shields.io/github/v/release/vassiliylakhonin/vizier)](https://github.com/vassiliylakhonin/vizier/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+**Package release preparation:** the next source archives are SDK and Gated Deploy `0.5.19` and MCP Proxy `0.5.22`. The public install examples here retain the already-published npm versions (`0.5.18` / proxy `0.5.21`) until the new releases are verified on npm. The source service version moves with SDK/Gated Deploy; Python package publication is separate.
+
 [Two-minute npm result](docs/FIRST_BLOCK.md#first-explained-result-in-two-minutes) · [TypeScript and Python demo](docs/FIRST_BLOCK.md#current-source-signed-receipts) · [LangGraph before-action acceptance](docs/LANGGRAPH_BEFORE_ACTION.md) · [Signed delegation](#start-with-signed-delegation) · [API reference](https://vizier.agendamcp.dpdns.org/docs) · [Threat model](docs/THREAT_MODEL.md) · [Incident triage worksheet](docs/INCIDENT_TRIAGE.md)
 
 **Running a release agent?** The [paid assisted integration](docs/INTEGRATION_OFFER.md) scopes one existing Cloudflare Worker deployment. Start with a [free missing-grant example](https://vizier.agendamcp.dpdns.org/playground#missing-grant), then [email Vassiliy for a private fit check](mailto:vassiliy.lakhonin@gmail.com?subject=Vizier%20integration%20fit%20check) or use the [public integration request form](https://github.com/vassiliylakhonin/vizier/issues/new?template=worker-deploy-pilot.yml) with redacted details. Scope and fee are agreed before work; credentials, confidential logs and private code are not needed to request a fit check.
