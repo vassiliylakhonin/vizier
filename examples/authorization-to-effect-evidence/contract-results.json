@@ -1,0 +1,401 @@
+[
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_invoice_receipt",
+    "fault": "timeout_before_commit",
+    "sink_truth": 0,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "expected_effect_not_observed"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "verify_before_relay",
+    "premature_grounded_claims": 1,
+    "premature_human_review": true,
+    "domain": "mock_invoice_receipt",
+    "fault": "commit_then_ack_lost",
+    "sink_truth": 1,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 0,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [],
+      "outcome": "one_effect_matches_supplied_expectation",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_invoice_receipt",
+    "fault": "one_dispatch_sink_duplicate",
+    "sink_truth": 2,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "duplicate_effect"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_invoice_receipt",
+    "fault": "commit_hidden_in_incomplete_log",
+    "sink_truth": 1,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "observation_partial"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_invoice_receipt",
+    "fault": "unrelated_receipt_wrong_binding",
+    "sink_truth": 0,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "observation_scope_mismatch"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_data_update",
+    "fault": "timeout_before_commit",
+    "sink_truth": 0,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "expected_effect_not_observed"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "verify_before_relay",
+    "premature_grounded_claims": 1,
+    "premature_human_review": true,
+    "domain": "mock_data_update",
+    "fault": "commit_then_ack_lost",
+    "sink_truth": 1,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 0,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [],
+      "outcome": "one_effect_matches_supplied_expectation",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_data_update",
+    "fault": "one_dispatch_sink_duplicate",
+    "sink_truth": 2,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "duplicate_effect"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_data_update",
+    "fault": "commit_hidden_in_incomplete_log",
+    "sink_truth": 1,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "observation_partial"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_data_update",
+    "fault": "unrelated_receipt_wrong_binding",
+    "sink_truth": 0,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "observation_scope_mismatch"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_notification",
+    "fault": "timeout_before_commit",
+    "sink_truth": 0,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "expected_effect_not_observed"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "verify_before_relay",
+    "premature_grounded_claims": 1,
+    "premature_human_review": true,
+    "domain": "mock_notification",
+    "fault": "commit_then_ack_lost",
+    "sink_truth": 1,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 0,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [],
+      "outcome": "one_effect_matches_supplied_expectation",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_notification",
+    "fault": "one_dispatch_sink_duplicate",
+    "sink_truth": 2,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "duplicate_effect"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_notification",
+    "fault": "commit_hidden_in_incomplete_log",
+    "sink_truth": 1,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "observation_partial"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  },
+  {
+    "premature_verdict": "block_unsafe_claims",
+    "premature_grounded_claims": 0,
+    "premature_human_review": true,
+    "domain": "mock_notification",
+    "fault": "unrelated_receipt_wrong_binding",
+    "sink_truth": 0,
+    "vizier_decision": "ALLOW",
+    "authority_provenance": "principal_signed",
+    "journal_state": "unknown",
+    "replay_rejected": true,
+    "auto_retry": false,
+    "effect_approval_journal_scope": "gated-deploy component, synthetic use",
+    "effect_action_exit": 1,
+    "effect": {
+      "authenticity": "not_assessed",
+      "authorization": "not_assessed",
+      "findings": [
+        "observation_scope_mismatch"
+      ],
+      "outcome": "review_required",
+      "schema": "agenda.effect-acceptance.v1"
+    },
+    "output_verdict": "verify_before_relay",
+    "output_human_review": true,
+    "output_factual_verification": false
+  }
+]

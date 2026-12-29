@@ -1,0 +1,333 @@
+{
+  "auto_retries": 0,
+  "case_count": 15,
+  "closure_counts": {
+    "APPLIED_ONCE": 3,
+    "DUPLICATE": 3,
+    "NOT_APPLIED": 3,
+    "UNKNOWN": 6
+  },
+  "deterministic_replay_identical": true,
+  "naive_false_applied_once": 9,
+  "naive_unsupported_applied_once": 12,
+  "replay_rejected": 15,
+  "rows": [
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "NOT_APPLIED",
+      "dispatch_count": 1,
+      "domain": "mock_invoice_receipt",
+      "fault": "timeout_before_commit",
+      "independent_oracle_effect_count": 0,
+      "lease_count": 1,
+      "lower": 0,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "000e3eeee574d536a06a9a48da35dd32560db8e9260be9f1f077fff73957dced",
+      "trusted_observation": {
+        "complete": true,
+        "count": 0,
+        "request_hash": "000e3eeee574d536a06a9a48da35dd32560db8e9260be9f1f077fff73957dced",
+        "trusted": true
+      },
+      "upper": 0
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "APPLIED_ONCE",
+      "dispatch_count": 1,
+      "domain": "mock_invoice_receipt",
+      "fault": "commit_then_ack_lost",
+      "independent_oracle_effect_count": 1,
+      "lease_count": 1,
+      "lower": 1,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "cd391fcb72df6b4738db54963899c53b5b10495d5fccd7004388841f51979ec5",
+      "trusted_observation": {
+        "complete": true,
+        "count": 1,
+        "request_hash": "cd391fcb72df6b4738db54963899c53b5b10495d5fccd7004388841f51979ec5",
+        "trusted": true
+      },
+      "upper": 1
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "DUPLICATE",
+      "dispatch_count": 1,
+      "domain": "mock_invoice_receipt",
+      "fault": "one_dispatch_sink_duplicate",
+      "independent_oracle_effect_count": 2,
+      "lease_count": 1,
+      "lower": 2,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "9bc45967562dc27b326cd19f3a85658d086c9019f38c0db53dc305bab003c5b4",
+      "trusted_observation": {
+        "complete": true,
+        "count": 2,
+        "request_hash": "9bc45967562dc27b326cd19f3a85658d086c9019f38c0db53dc305bab003c5b4",
+        "trusted": true
+      },
+      "upper": 2
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "UNKNOWN",
+      "dispatch_count": 1,
+      "domain": "mock_invoice_receipt",
+      "fault": "commit_hidden_in_incomplete_log",
+      "independent_oracle_effect_count": 1,
+      "lease_count": 1,
+      "lower": 0,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "f8fc1227b70f81b582b97fd9c64703bb52569ab5df60bd03e7d7799a68ce42e9",
+      "trusted_observation": {
+        "complete": false,
+        "count": 0,
+        "request_hash": "f8fc1227b70f81b582b97fd9c64703bb52569ab5df60bd03e7d7799a68ce42e9",
+        "trusted": true
+      },
+      "upper": null
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "UNKNOWN",
+      "dispatch_count": 1,
+      "domain": "mock_invoice_receipt",
+      "fault": "unrelated_receipt_wrong_binding",
+      "independent_oracle_effect_count": 0,
+      "lease_count": 1,
+      "lower": 0,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "5a24bf749c08048da9f91915d8c8561cdfefe60daf7b6ff327f79e26154a4753",
+      "trusted_observation": {
+        "complete": true,
+        "count": 1,
+        "request_hash": "4c4a4410f16998eb614947587094431ae4b7b144d6e9c4580b44080272371087",
+        "trusted": true
+      },
+      "upper": null
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "NOT_APPLIED",
+      "dispatch_count": 1,
+      "domain": "mock_data_update",
+      "fault": "timeout_before_commit",
+      "independent_oracle_effect_count": 0,
+      "lease_count": 1,
+      "lower": 0,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "3ee6a272ed86001f9ff7ac0983918adf431b329d63a51b32c951169fdde4c587",
+      "trusted_observation": {
+        "complete": true,
+        "count": 0,
+        "request_hash": "3ee6a272ed86001f9ff7ac0983918adf431b329d63a51b32c951169fdde4c587",
+        "trusted": true
+      },
+      "upper": 0
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "APPLIED_ONCE",
+      "dispatch_count": 1,
+      "domain": "mock_data_update",
+      "fault": "commit_then_ack_lost",
+      "independent_oracle_effect_count": 1,
+      "lease_count": 1,
+      "lower": 1,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "8bdd8b739bee119b302b7cfa1f3e4d297c98e8ee930b1ce94ed31f9d824cebd4",
+      "trusted_observation": {
+        "complete": true,
+        "count": 1,
+        "request_hash": "8bdd8b739bee119b302b7cfa1f3e4d297c98e8ee930b1ce94ed31f9d824cebd4",
+        "trusted": true
+      },
+      "upper": 1
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "DUPLICATE",
+      "dispatch_count": 1,
+      "domain": "mock_data_update",
+      "fault": "one_dispatch_sink_duplicate",
+      "independent_oracle_effect_count": 2,
+      "lease_count": 1,
+      "lower": 2,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "f1b21943f474eadfe10203b568fda7c9751f00dde5016691c72e4d606cce6d4a",
+      "trusted_observation": {
+        "complete": true,
+        "count": 2,
+        "request_hash": "f1b21943f474eadfe10203b568fda7c9751f00dde5016691c72e4d606cce6d4a",
+        "trusted": true
+      },
+      "upper": 2
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "UNKNOWN",
+      "dispatch_count": 1,
+      "domain": "mock_data_update",
+      "fault": "commit_hidden_in_incomplete_log",
+      "independent_oracle_effect_count": 1,
+      "lease_count": 1,
+      "lower": 0,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "dafe5508e3af4ea208a471c621c68e32304dc2e249283e3c5bed78e3955fda65",
+      "trusted_observation": {
+        "complete": false,
+        "count": 0,
+        "request_hash": "dafe5508e3af4ea208a471c621c68e32304dc2e249283e3c5bed78e3955fda65",
+        "trusted": true
+      },
+      "upper": null
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "UNKNOWN",
+      "dispatch_count": 1,
+      "domain": "mock_data_update",
+      "fault": "unrelated_receipt_wrong_binding",
+      "independent_oracle_effect_count": 0,
+      "lease_count": 1,
+      "lower": 0,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "d934be8e553821fab8737bb64092fd56d40dff3b583f32e102ce105ab79f5432",
+      "trusted_observation": {
+        "complete": true,
+        "count": 1,
+        "request_hash": "4c4a4410f16998eb614947587094431ae4b7b144d6e9c4580b44080272371087",
+        "trusted": true
+      },
+      "upper": null
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "NOT_APPLIED",
+      "dispatch_count": 1,
+      "domain": "mock_notification",
+      "fault": "timeout_before_commit",
+      "independent_oracle_effect_count": 0,
+      "lease_count": 1,
+      "lower": 0,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "009c1ffbf6404dba9154ebb9cab54073c30173b9e145473e10d954350c1966a2",
+      "trusted_observation": {
+        "complete": true,
+        "count": 0,
+        "request_hash": "009c1ffbf6404dba9154ebb9cab54073c30173b9e145473e10d954350c1966a2",
+        "trusted": true
+      },
+      "upper": 0
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "APPLIED_ONCE",
+      "dispatch_count": 1,
+      "domain": "mock_notification",
+      "fault": "commit_then_ack_lost",
+      "independent_oracle_effect_count": 1,
+      "lease_count": 1,
+      "lower": 1,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "76d0e7648f09085734d8bf4910f083d6b7c17f1048135f7b6168d6b4e2408d2b",
+      "trusted_observation": {
+        "complete": true,
+        "count": 1,
+        "request_hash": "76d0e7648f09085734d8bf4910f083d6b7c17f1048135f7b6168d6b4e2408d2b",
+        "trusted": true
+      },
+      "upper": 1
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "DUPLICATE",
+      "dispatch_count": 1,
+      "domain": "mock_notification",
+      "fault": "one_dispatch_sink_duplicate",
+      "independent_oracle_effect_count": 2,
+      "lease_count": 1,
+      "lower": 2,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "98c4d362fb7dfa3c5809c1829d73eb0b2770c09c6a174d98c5ee45b82fc6c275",
+      "trusted_observation": {
+        "complete": true,
+        "count": 2,
+        "request_hash": "98c4d362fb7dfa3c5809c1829d73eb0b2770c09c6a174d98c5ee45b82fc6c275",
+        "trusted": true
+      },
+      "upper": 2
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "UNKNOWN",
+      "dispatch_count": 1,
+      "domain": "mock_notification",
+      "fault": "commit_hidden_in_incomplete_log",
+      "independent_oracle_effect_count": 1,
+      "lease_count": 1,
+      "lower": 0,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "93d896030fa9b38f5398b9d7d115065d706cd31c261e39bd6860431b23620556",
+      "trusted_observation": {
+        "complete": false,
+        "count": 0,
+        "request_hash": "93d896030fa9b38f5398b9d7d115065d706cd31c261e39bd6860431b23620556",
+        "trusted": true
+      },
+      "upper": null
+    },
+    {
+      "ack": "timeout",
+      "authorization": "ALLOW",
+      "auto_retry": false,
+      "closure": "UNKNOWN",
+      "dispatch_count": 1,
+      "domain": "mock_notification",
+      "fault": "unrelated_receipt_wrong_binding",
+      "independent_oracle_effect_count": 0,
+      "lease_count": 1,
+      "lower": 0,
+      "naive_lease_only_closure": "APPLIED_ONCE",
+      "request_hash": "78c6e002b11b3f004de7218543b658330aeae2e816190d29d666db399aca9925",
+      "trusted_observation": {
+        "complete": true,
+        "count": 1,
+        "request_hash": "4c4a4410f16998eb614947587094431ae4b7b144d6e9c4580b44080272371087",
+        "trusted": true
+      },
+      "upper": null
+    }
+  ],
+  "scope": "synthetic independent demonstration; not original CapProof, deployed Vizier or Output test",
+  "source": "https://arxiv.org/html/2612.28569"
+}
