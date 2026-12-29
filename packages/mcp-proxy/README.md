@@ -20,13 +20,13 @@ receipt-verification demo, see the [first-BLOCK walkthrough](https://github.com/
 
 ## ⚡ Quickstart
 
-Requires Node.js 24+. Install proxy 0.5.21 and its unchanged SDK dependency 0.5.18. This release updates documentation only.
+Requires Node.js 24+. Install proxy 0.5.22 with its exact SDK dependency 0.5.19. The release preparation adds the MIT license and synchronizes the packaged installation instructions.
 For real enforcement, set the integration credential
 `VIZIER_API_KEY` and a distinct client bearer token `VIZIER_PROXY_CLIENT_TOKEN`
 in the operator's protected environment rather than passing secrets on the command line:
 
 ```bash
-npm install @agenda-intelligence/vizier-sdk@0.5.18 @agenda-intelligence/vizier-mcp-proxy@0.5.21
+npm install @agenda-intelligence/vizier-sdk@0.5.19 @agenda-intelligence/vizier-mcp-proxy@0.5.22
 npx --no-install vizier-mcp-proxy \
   --upstream http://localhost:3000/mcp \
   --tools "query_db,execute_command,fetch_api" \

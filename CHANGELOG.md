@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prepare the next coordinated service/SDK/Gated Deploy version `0.5.19` and independent MCP proxy `0.5.22` with its exact SDK dependency. All three npm archives include the full MIT license and release-matched install commands, verified by the archive-install check. This preparation introduces no additional runtime behavior changes beyond version reporting, makes no claim that the new npm versions are published, and leaves the Python package unchanged. Existing published SDK validation remains pinned to `0.5.18` until the new package is verified on npm.
+
 - Use signed quorum votes and an atomic D1 state transition for authorization. The model proxy and the three verification transports observe the same single-use voting rules.
 - Apply the verification policy consistently over REST, MCP and A2A. Isolate tenant session state and require an operator key for shared controls.
 - Python MCP verifies fresh, request-bound ES256 receipts and fails closed when connected authorization cannot finish. Offline screening returns REVIEW for actions that pass local checks.
