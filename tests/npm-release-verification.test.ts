@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 // recording stubs. Never execute the publish step or contact the registry.
 const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
 const step = workflow.split("      - name: Verify published npm packages install cleanly\n")[1]?.split("\n  pypi:")[0];
-const command = step?.split("        run: |\n")[1]?.split("\n").map(line => line.slice(10)).join("\n");
+const command = step?.split("        run: |\n")[1]?.split("\n").map(line => line.slice(10)).join("\n") ?? "";
 if (!command) throw new Error("Release verification step missing");
 
 function exercise(options: { distinctProxy?: boolean; invalidProxy?: boolean; mismatch?: boolean; registryFailure?: boolean } = {}) {
