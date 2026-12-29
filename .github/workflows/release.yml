@@ -101,19 +101,37 @@ jobs:
       - name: Verify published npm packages install cleanly
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_npm && !inputs.dry_run && env.HAS_NPM_TOKEN == 'true' }}
         run: |
-          TARGET_VERSION=$(node -p "require('./package.json').version")
-          echo "Verifying npm packages can be installed from npmjs.org at exact version ${TARGET_VERSION}..."
+          PACKAGE_VERSIONS=$(node -e '
+            const root = require("./package.json");
+            const sdk = require("./packages/sdk/package.json");
+            const proxy = require("./packages/mcp-proxy/package.json");
+            const gated = require("./packages/gated-deploy/package.json");
+            const packages = [[sdk, "vizier-sdk"], [proxy, "vizier-mcp-proxy"], [gated, "vizier-gated-deploy"]];
+            for (const [pkg, name] of packages) {
+              if (pkg.name !== "@agenda-intelligence/" + name || typeof pkg.version !== "string" || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(pkg.version)) {
+                throw new Error("Invalid release manifest: " + name);
+              }
+            }
+            if (sdk.version !== root.version || gated.version !== root.version ||
+                proxy.dependencies?.[sdk.name] !== sdk.version || gated.dependencies?.[sdk.name] !== sdk.version) {
+              throw new Error("Release manifest version mismatch");
+            }
+            console.log(sdk.version, proxy.version, gated.version);
+          ') || exit 1
+          read -r SDK_VERSION PROXY_VERSION GATED_VERSION <<< "$PACKAGE_VERSIONS"
+          PACKAGE_SPECS=("@agenda-intelligence/vizier-sdk@${SDK_VERSION}" "@agenda-intelligence/vizier-mcp-proxy@${PROXY_VERSION}" "@agenda-intelligence/vizier-gated-deploy@${GATED_VERSION}")
+          echo "Verifying exact npm packages from npmjs.org: ${PACKAGE_SPECS[*]}"
           mkdir -p "$RUNNER_TEMP/npm-install-test"
           cd "$RUNNER_TEMP/npm-install-test"
           for attempt in {1..8}; do
-            if npm install --no-save --registry https://registry.npmjs.org "@agenda-intelligence/vizier-sdk@${TARGET_VERSION}" "@agenda-intelligence/vizier-mcp-proxy@${TARGET_VERSION}" "@agenda-intelligence/vizier-gated-deploy@${TARGET_VERSION}"; then
-              echo "npm packages installed successfully at version ${TARGET_VERSION}."
+            if npm install --no-save --registry https://registry.npmjs.org "${PACKAGE_SPECS[@]}"; then
+              echo "npm packages installed successfully: ${PACKAGE_SPECS[*]}."
               exit 0
             fi
-            echo "Waiting for npm registry to index version ${TARGET_VERSION} (attempt $attempt/8)..."
+            echo "Waiting for npm registry to index ${PACKAGE_SPECS[*]} (attempt $attempt/8)..."
             sleep 15
           done
-          echo "::error::Package installation check timed out waiting for npm registry indexing of version ${TARGET_VERSION}."
+          echo "::error::Package installation check timed out waiting for npm registry indexing of ${PACKAGE_SPECS[*]}."
           exit 1
 
   pypi:
