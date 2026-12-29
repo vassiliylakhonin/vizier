@@ -1,6 +1,8 @@
 # Independent authorization-to-effect evidence check (CapProof-inspired)
 
-Research/reproducibility example, 29 December 2026. not a replication of CapProof's 400 cases or verification of the authors' 15 ambiguous outcomes. It extends an original deterministic 15-case synthetic matrix to two existing product source contracts. No live product, customer data, payment, trial quota, external executor, deployment, or actual grant ledger was used.
+Research/reproducibility example, 29 December 2026. Not a replication of CapProof's 400 cases or verification of the authors' 15 ambiguous outcomes. It extends an original deterministic 15-case synthetic matrix to two existing product source contracts. No live product, customer data, payment, trial quota, external executor, deployment, or actual grant ledger was used.
+
+**Archived artifact:** [Authorization-to-effect evidence check (Zenodo DOI)](https://doi.org/10.5281/zenodo.25737516). 15 constructed synthetic scenarios, 12 unsupported premature exactly-one-effect claims blocked by Output Verification; not production validation.
 
 ## References and pinned source revisions
 
