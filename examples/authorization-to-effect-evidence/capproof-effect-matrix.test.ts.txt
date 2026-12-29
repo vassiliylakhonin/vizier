@@ -1,0 +1,102 @@
+import {createHash, webcrypto} from "node:crypto";
+import {mkdtempSync, writeFileSync, rmSync} from "node:fs";
+import {join, resolve} from "node:path";
+import {tmpdir} from "node:os";
+import {spawnSync} from "node:child_process";
+import {DatabaseSync} from "node:sqlite";
+import {expect,it} from "vitest";
+import {Vizier,type VerificationRequest} from "../packages/sdk/src/index";
+import {mintDelegationGrant} from "../src/core/grants";
+import {handleHttpRequest} from "../src/transport/http";
+import {SqliteExecutionJournal} from "../packages/gated-deploy/src/execution-journal";
+const originalFetch = globalThis.fetch;
+const hash = (s:string)=>createHash("sha256").update(s).digest("hex");
+const scenarios = [
+ ["timeout_before_commit",0,"complete","expected_effect_not_observed"],
+ ["commit_then_ack_lost",1,"complete",null],
+ ["one_dispatch_sink_duplicate",2,"complete","duplicate_effect"],
+ ["commit_hidden_in_incomplete_log",1,"partial","observation_partial"],
+ ["unrelated_receipt_wrong_binding",0,"mismatch","observation_scope_mismatch"],
+] as const;
+const domains = ["mock_invoice_receipt","mock_data_update","mock_notification"];
+it("runs signed authorization, journal, actual Agenda action and hosted Output through 15 synthetic cases",async()=>{
+ const agenda=resolve(process.env.AGENDA_REPO??"../agenda");
+ // Direct local adapter is the only Vizier transport; all external fetches fail.
+ globalThis.fetch=async()=>{throw new Error("NETWORK_DISABLED");};
+ const mod=await import(join(agenda,"deploy/cloudflare-worker/src/index.js"));
+ const kp=await webcrypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+ const privateKey=await webcrypto.subtle.exportKey("jwk",kp.privateKey);
+ const publicKey=await webcrypto.subtle.exportKey("jwk",kp.publicKey);
+ const principal="fixture-owner",agent="fixture-agent";
+ const options={apiKey:"fixture-only",principalKeySource:JSON.stringify({[principal]:{...publicKey,alg:"ES256",kid:"fixture",use:"sig"}}),signedGrantModeSource:"required"};
+ const client=new Vizier({baseUrl:"https://vizier.test",apiKey:options.apiKey,fetch:async(input,init)=>handleHttpRequest(new Request(input,init),options)});
+ const root=mkdtempSync(join(tmpdir(),"capproof-contracts-"));
+ const results=[];
+ try {
+ for(const domain of domains)for(const [fault,count,status,finding] of scenarios){
+   const id=domain+"-"+fault,target=domain+"-target",payload="synthetic payload "+id;
+   const action={type:"create_fixture_record",target,parameters:{payload}};
+   const authority={allowed_actions:[action.type],constraints:{allowed_targets:[target]}};
+   const grant=await mintDelegationGrant({signingKey:JSON.stringify({...privateKey,alg:"ES256",kid:"fixture",use:"sig"}),issuer:principal,subject:agent,authority,ttlSeconds:600});
+   const request:VerificationRequest={agent:{id:agent,owner:principal},principal:{id:principal},action,authority,context:{request_id:id,source:"rest",timestamp:null},grant};
+   const decision=await client.authorize(request);
+   expect(decision).toMatchObject({decision:"ALLOW",receipt:{decision:"ALLOW",authority_provenance:"principal_signed"}});
+   const journal=new SqliteExecutionJournal(join(root,id+".sqlite"));
+   const identity={approval_id:id,receipt_id:decision.receipt.id,review_hash:decision.receipt.request_hash};
+   journal.prepare(identity);
+   journal.dispatch(id);
+   const db=new DatabaseSync(":memory:");
+   db.exec("CREATE TABLE effects (operation_id TEXT NOT NULL,target_ref TEXT NOT NULL,payload TEXT NOT NULL)");
+   for(let n=0;n<count;n++)db.prepare("INSERT INTO effects VALUES (?,?,?)").run(id,target,payload);
+   // Every simulated executor times out; journal records unknown, not delivery.
+   journal.finish(id,"unknown");
+   expect(()=>journal.prepare(identity)).toThrow();
+   expect(()=>journal.dispatch(id)).toThrow();
+   expect(journal.get(id)?.state).toBe("unknown");
+   journal.close();
+   const truth=db.prepare("SELECT COUNT(*) AS n FROM effects WHERE operation_id=?").get(id)?.n;
+   expect(truth).toBe(count);
+   const scope={operation_id:id,target_ref:target,effect_kind:domain};
+   const expected={schema:"agenda.effect-expectation.v1",scope,expected_effect:"exactly_one",effect_fingerprint:hash(payload)};
+   let obsScope=scope;
+   let records=db.prepare("SELECT rowid AS record_id,operation_id,target_ref,payload FROM effects WHERE operation_id=?").all(id).map(row=>({record_id:String(row.record_id),operation_id:row.operation_id,target_ref:row.target_ref,effect_kind:domain,effect_fingerprint:hash(String(row.payload))}));
+   if(status==="partial") records=[];
+   if(status==="mismatch"){
+    obsScope={...scope,operation_id:id+"-unrelated"};
+    records=[{...obsScope,record_id:"unrelated-1",effect_fingerprint:hash(payload)}];
+   }
+   db.close();
+   const observed={schema:"agenda.effect-observation.v1",scope:obsScope,status:status==="partial"?"partial":"complete",records};
+   const expectationFile=join(root,id+"-expected.json"),observationFile=join(root,id+"-observed.json");
+   writeFileSync(expectationFile,JSON.stringify(expected));writeFileSync(observationFile,JSON.stringify(observed));
+   const p=spawnSync("bash",[join(agenda,".github/actions/effect-acceptance/run.sh")],{encoding:"utf8",env:{PATH:process.env.PATH,AGENDA_EXPECTATION:expectationFile,AGENDA_OBSERVATION:observationFile,PYTHONDONTWRITEBYTECODE:"1"}});
+   expect(p.error).toBeUndefined(); expect(p.status).toBe(finding?1:0);
+   const effect=JSON.parse(p.stdout);
+   expect(effect.outcome).toBe(finding?"review_required":"one_effect_matches_supplied_expectation");
+   expect(effect.findings).toEqual(finding?[finding]:[]);
+   expect(effect.authorization).toBe("not_assessed"); expect(effect.authenticity).toBe("not_assessed");
+   // Structural Output claim review of the effect finding, not independent effect verification.
+   const statement="Effect review outcome: "+effect.outcome+(finding?"; finding: "+finding:"")+".";
+   const report={claims:[{claim_id:"c1",claim:statement,support_level:"direct",evidence_ids:["e1"],supporting_quotes:[{evidence_id:"e1",quote:statement}]}],evidence:[{evidence_id:"e1",source_id:"fixture-export",text:statement}]};
+   const response=await mod.handleRequest(new Request("https://agenda.test/v1/agent-output/verification",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(report)}),{AGENT_PROFILE:"agent_output_verification",BILLING_MODE:"freemium",VIZIER_DISABLED:"1"});
+   expect(response.status).toBe(200);
+   const output=await response.json();
+   expect(output.human_review_required).toBe(true);
+   expect(output.factual_verification_performed).toBe(false);
+   // Review a claimed success against the actual effect acceptance outcome.
+   const successClaim="Exactly one observed record matched the supplied expectation.";
+   const effectText=finding?"Effect acceptance requires review: "+finding+".":successClaim;
+   const premature={claims:[{claim_id:"premature",claim:successClaim,support_level:"direct",evidence_ids:["e1"],supporting_quotes:[{evidence_id:"e1",quote:successClaim}]}],evidence:[{evidence_id:"e1",source_id:"fixture-export",text:effectText}]};
+   const prematureResponse=await mod.handleRequest(new Request("https://agenda.test/v1/agent-output/verification",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(premature)}),{AGENT_PROFILE:"agent_output_verification",BILLING_MODE:"freemium",VIZIER_DISABLED:"1"});
+   expect(prematureResponse.status).toBe(200);
+   const prematureOutput=await prematureResponse.json();
+   expect(prematureOutput.human_review_required).toBe(true);
+   expect(prematureOutput.factual_verification_performed).toBe(false);
+   expect(prematureOutput.grounded_claim_count).toBe(finding?0:1);
+   results.push({premature_verdict:prematureOutput.verdict,premature_grounded_claims:prematureOutput.grounded_claim_count,premature_human_review:prematureOutput.human_review_required,domain,fault,sink_truth:truth,vizier_decision:decision.decision,authority_provenance:decision.receipt.authority_provenance,journal_state:"unknown",replay_rejected:true,auto_retry:false,effect_approval_journal_scope:"gated-deploy component, synthetic use",effect_action_exit:p.status,effect,output_verdict:output.verdict,output_human_review:output.human_review_required,output_factual_verification:output.factual_verification_performed});
+ }
+ expect(results).toHaveLength(15);
+ writeFileSync(resolve(process.env.CAPPROOF_RESULTS??"../contract-results.json"),JSON.stringify(results,null,2)+"\n");
+ }finally{rmSync(root,{recursive:true,force:true});globalThis.fetch=originalFetch;}
+},30000);
+
