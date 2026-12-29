@@ -291,6 +291,8 @@ export function createPlaygroundHtml(
       <a href="https://a2aregistry.org/agents/54e9c412-c8ed-448e-8b9f-bd5b200db009/">A2A Registry record</a>
       <a href="/.well-known/mcp.json">MCP Manifest</a>
       <a href="https://github.com/vassiliylakhonin/vizier" target="_blank">GitHub</a>
+      <a href="#research-evidence">Research &amp; reproducibility</a>
+      <a href="https://agendamcp.dpdns.org/selected-work">About the author</a>
     </nav>
   </header>
 
@@ -303,7 +305,7 @@ export function createPlaygroundHtml(
     <p>Want to try your own case? Edit the request JSON in the example further down (agent, principal, action, authority, context). You get BLOCK or REVIEW, reason codes, the policy checks and a request hash. The decision uses deterministic rules, no LLM.</p>
     <p>A real ALLOW needs a grant the owner has signed for this agent and action. An API key alone does not replace it.</p>
     <p><a href="#guard-one-release">Guard a real deployment</a> · <a href="#connect-mcp">Connect MCP</a> · <a href="#action-example">Edit a policy example</a></p>
-    <p>Integrating a real MCP or A2A workflow? <a href="https://agendamcp.dpdns.org/work-with-vassiliy?src=vizier_worker#mcp-a2a-review">Request a scoped integration review quote</a>. The fit check is separate from the free example; the scope and fee are agreed before work, and payment is not permission to act.</p>
+    <p>Want to protect one existing Worker deployment? <a href="#guard-one-release">See the assisted deployment scope and request a private fit check</a>. The free example is not a production test.</p>
   </section>
   <section class="card" id="guard-one-release" aria-labelledby="guard-release-title">
     <h2 id="guard-release-title">Guard one Cloudflare Worker release</h2>
@@ -314,6 +316,8 @@ export function createPlaygroundHtml(
       <li>The gateway holds <code>REVIEW</code> for a human, stops on <code>BLOCK</code>, and applies <code>ALLOW</code> only with the required operator approval for that version.</li>
     </ol>
     <p><a href="https://github.com/vassiliylakhonin/vizier/blob/main/docs/WORKER_DEPLOY_PILOT.md">Set up the operator-side adapter</a> · <a href="https://github.com/vassiliylakhonin/vizier/blob/main/docs/AUTHORIZATION_QUICKSTART.md">Configure signed authority and verification</a></p>
+    <p><strong>Assisted integration:</strong> one existing Worker, operator-owned execution boundary, owner-signed scope, human approval of the exact version and agreed acceptance/refusal cases. The scope and fee are agreed before work; this is not self-service checkout or permission to act.</p>
+    <p><a href="https://github.com/vassiliylakhonin/vizier/blob/main/docs/INTEGRATION_OFFER.md">Read the deployment integration offer and acceptance scope</a> · <a href="mailto:vassiliy.lakhonin@gmail.com?subject=Vizier%20integration%20fit%20check&amp;body=Existing%20deployment%20workflow%20(redacted)%3A%0ACurrent%20approval%20control%3A%0AProblem%20to%20resolve%3A%0ASandbox%20available%3A%0AIntegration%20owner%20role%3A%0A">Request a private deployment integration fit check</a>. Describe the workflow without credentials, confidential logs or private code.</p>
   </section>
   <section class="card" id="connect-mcp" aria-labelledby="connect-mcp-title">
     <h2 id="connect-mcp-title">Connect Vizier over MCP</h2>
@@ -322,6 +326,7 @@ export function createPlaygroundHtml(
     <input id="mcp-url" value="${publicOrigin}/mcp" readonly style="display:block;width:100%;max-width:100%;box-sizing:border-box" onclick="this.select()">
     <button type="button" class="preset-btn" onclick="copyMcpUrl()">Copy MCP URL</button> <span id="mcp-copy-status" role="status"></span>
     <p>Main tool <code>vizier_verify_action</code>. <a href="https://github.com/vassiliylakhonin/vizier/blob/main/docs/AUTHORIZATION_QUICKSTART.md">Connection and request example</a> · <a href="${publicOrigin}/.well-known/agent-card.json">A2A agent card</a> · <a href="${publicOrigin}/openapi.json">OpenAPI</a></p>
+    <p>Only need to review an existing MCP or A2A endpoint? <a href="https://agendamcp.dpdns.org/work-with-vassiliy?src=vizier_worker#mcp-a2a-review">Request a separate scoped protocol QA review</a> of discovery, schemas, read-only calls and access boundaries. This is not the assisted deployment integration.</p>
     <h3>First MCP check</h3>
     <p>Run one synthetic purchase check after connecting. ${firstCheckExpected}</p>
     <button type="button" class="preset-btn" id="first-mcp-run" onclick="runFirstMcpCheck()">Run synthetic MCP check</button>
@@ -331,6 +336,12 @@ export function createPlaygroundHtml(
       <p>For an initialized session client, copy only the arguments below into <code>vizier_verify_action</code>. The client supplies its session headers.</p>
       <pre style="overflow:auto">${escapeExample(JSON.stringify(firstCheck.body.params.arguments, null, 2))}</pre>
     </details>
+  </section>
+  <section class="card" id="research-evidence" aria-labelledby="research-evidence-title">
+    <h2 id="research-evidence-title">Research &amp; reproducible checks</h2>
+    <p><a href="https://doi.org/10.5281/zenodo.25662451">Vizier signed authorization: synthetic pre-action regression archive (DOI)</a>. Archived SDK v0.5.18, 12 synthetic cases. This is not certification of the current deployed version.</p>
+    <p><a href="https://doi.org/10.5281/zenodo.25737516">Authorization-to-effect evidence check (DOI)</a>. In 15 synthetic scenarios through pinned Vizier and Agenda source, Output Verification blocked 12 unsupported premature exactly-one-effect claims; the three matching cases still required human review. <a href="https://github.com/vassiliylakhonin/vizier/blob/532d92bf80c4f64bc586d3f502d11191a734f968/examples/authorization-to-effect-evidence/README.md">Reproduce the offline matrix</a>.</p>
+    <p>AI-assisted synthetic research artifacts, not a production audit, peer-reviewed certification, or evidence of customer adoption. <a href="https://github.com/vassiliylakhonin/vizier/blob/main/docs/FIRST_BLOCK.md#current-source-signed-receipts">Run the current-source local first-BLOCK demo</a> (no production key, deployment or payment).</p>
   </section>
   <p class="note">Evaluation playground: caller-supplied authority is unverified. ${grantNotice} No external action is executed. Trusted enforcement requires an authenticated integration and server-side policy.</p>
   <p class="note">The examples compare proposed purchases with declared spending limits and allowed targets.</p>
@@ -397,6 +408,7 @@ export function createPlaygroundHtml(
   </main>
   <footer class="footer">
     <p>Vizier evaluates proposed agent actions; it does not execute them. See the <a href="/docs">integration documentation</a>, <a href="/.well-known/agent-card.json">A2A card</a>, or <a href="/.well-known/mcp.json">MCP manifest</a>.</p>
+    <p>Maintained by <a href="https://agendamcp.dpdns.org/work-with-vassiliy">Vassiliy Lakhonin</a>, independent researcher and programme management specialist in Almaty. <a href="https://agendamcp.dpdns.org/selected-work">Selected research &amp; assurance work</a> · <a href="https://orcid.org/0000-0002-7967-8150">ORCID</a> · <a href="https://agendamcp.dpdns.org/work-with-vassiliy#programme-mel">Professional and research opportunities</a>.</p>
   </footer>
   </div>
 
