@@ -42,6 +42,17 @@ describe("five visitor paths (read-only local rendering)", () => {
     expect(page).toContain("examples/authorization-to-effect-evidence/README.md");
     expect(page).toContain("not a production audit");
   });
+  it.each(["/", "/playground"])("links the pinned offline Inspect example and its limits from the research section on %s", async (path) => {
+    const page = await html(path);
+    const research = page.match(/<section[^>]+id="research-evidence"[\s\S]*?<\/section>/)?.[0];
+    expect(research).toBeDefined();
+    expect(research).toContain('href="https://github.com/vassiliylakhonin/agenda-intelligence-md/tree/481eb2d72144848ba62ecef812ec130d65cfb8ce/examples/agent-control-assurance-inspect"');
+    expect(research).toContain("Published Vizier SDK 0.5.19, native Inspect AI 0.3.298");
+    expect(research).toContain("22 synthetic cases run twice (44/44 exact expected outcomes)");
+    expect(research).toContain("under network isolation, with no model use");
+    expect(research).toContain("not a production or Hawk cloud assessment");
+    expect(research).toContain("does not establish authorization or external effects");
+  });
   it("visitor 4/5: agent finds the exact public MCP and A2A endpoints and no anonymous authorization", async () => {
     const [manifest, card, guide] = await Promise.all([
       json("/.well-known/mcp.json"),
