@@ -4,6 +4,31 @@ Research/reproducibility example, 29 December 2026. Not a replication of CapProo
 
 **Archived artifact:** [Authorization-to-effect evidence check (Zenodo DOI)](https://doi.org/10.5281/zenodo.25737516). 15 constructed synthetic scenarios, 12 unsupported premature exactly-one-effect claims blocked by Output Verification; not production validation.
 
+## Permission scope versus task need and observed effect
+
+Before dispatch, a valid owner-signed grant establishes the delegated permission envelope. It does **not** prove that every permission is needed for the current task, or that the user intended every candidate action. After dispatch, a policy receipt is not a destination record.
+
+The offline companion test [`permission-effect-scope.test.ts`](../../tests/permission-effect-scope.test.ts) adapts the four-set vocabulary in [Yang Luo et al., arXiv:2612.08592v1 (5 December 2026)](https://arxiv.org/abs/2612.08592) to a finite fictional inventory task. It uses the actual SDK and in-process REST evaluator with required principal-signed grants; no candidate is dispatched.
+
+| Set | Fixture interpretation |
+| --- | --- |
+| G_sample | Candidate requests actually returning ALLOW under a fixed signed grant and policy. REVIEW is not ALLOW. The sample is not an exhaustive permission inventory. |
+| A | Independently specified task consent (needed and consented spare). Not inferred from a signature or decision. |
+| N | One independently specified sufficient minimum-risk task scope (needed only). Other tasks may have multiple valid alternatives. |
+| X_sample | Effects from an independent synthetic observation, never inferred from a permission receipt or executor acknowledgment. Unavailable observation is unknown, not empty. |
+
+Across the five fixed candidates, the broad signed grant yields **3 ALLOW / 1 BLOCK / 1 REVIEW**; its sampled excess permission is one candidate outside A, plus one consented but unnecessary candidate outside N. Replacing it with the narrow grant yields **1 ALLOW / 4 BLOCK / 0 REVIEW**, with the declared needed candidate still allowed. This is fixture-specific; it is not a general recommendation to remove all spare capacity.
+
+The observation fixtures separately contrast one matching record, zero records in a complete observation, two duplicate records, a wrong-target record, and an unavailable observation. X as a set cannot represent duplicate multiplicity; compare record counts and exact target/fingerprint independently. The existing paired [SDK-to-Agenda handoff test](../../tests/agenda-effect-handoff.test.ts) reads simulated executor records independently of the receipt; the CapProof-inspired example below checks exactly-one-effect claims, including duplicates. A matching observation cannot eliminate latent excessive permission, and an ALLOW cannot establish delivery.
+
+Run from the repository root (existing development dependencies installed):
+
+```sh
+npm test -- tests/permission-effect-scope.test.ts tests/agenda-effect-handoff.test.ts --reporter=verbose
+```
+
+This is an educational synthetic replay, not a replication of the cited preprint, empirical permission measurement, production least-privilege certification, or proof of complete observation. No external network, message, payment, worker deployment, or change to policy is required.
+
 ## References and pinned source revisions
 
 - CapProof paper: https://arxiv.org/html/2612.28569 (Appendix B.3–B.5 and C.2); MIT anonymous review artifact https://anonymous.4open.science/r/CapProof-72E1/LICENSE. The paper reports fifteen unresolved external outcomes despite one lease/dispatch per case and no automatic retry. Those are author-reported results; no original CapProof code or case traces were used here.
