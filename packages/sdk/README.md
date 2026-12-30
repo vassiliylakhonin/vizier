@@ -23,7 +23,7 @@ install is needed; the expected result is `BLOCK (GRANT_REQUIRED)`, not executio
 
 Requires Node.js 24+. The [local walkthrough](https://github.com/vassiliylakhonin/vizier/blob/main/docs/FIRST_BLOCK.md) runs TypeScript and Python
 against a disposable local Worker and detects receipt tampering. It exercises the
-previously published npm `0.5.18` baseline client (request-hash checks plus optional ES256
+published npm SDK `0.5.19` baseline client (request-hash checks plus optional ES256
 receipt-JWS verification) and the current source client. No protected tool runs.
 
 ## 🚀 Quickstart

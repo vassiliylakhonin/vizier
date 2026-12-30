@@ -15,7 +15,7 @@ deployment endpoint and does not switch a production workflow.
 Use Node 24+:
 
 ```sh
-npm install @agenda-intelligence/vizier-sdk@0.5.18 @agenda-intelligence/vizier-gated-deploy@0.5.18
+npm install @agenda-intelligence/vizier-sdk@0.5.19 @agenda-intelligence/vizier-gated-deploy@0.5.19
 npx --no-install vizier-worker-deploy prepare \
   --scope node_modules/@agenda-intelligence/vizier-gated-deploy/examples/scope.json \
   --plan node_modules/@agenda-intelligence/vizier-gated-deploy/examples/plan.json

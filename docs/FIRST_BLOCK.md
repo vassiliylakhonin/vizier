@@ -24,7 +24,7 @@ a Bash/Zsh shell with internet access. The network/install time can vary.
 From a fresh scratch directory:
 
 ```sh
-npm install @agenda-intelligence/vizier-mcp-proxy@0.5.21
+npm install @agenda-intelligence/vizier-mcp-proxy@0.5.22
 node --input-type=module <<'JS' | npx --no-install vizier explain -
 const args = {
   agent: { id: "example-agent", owner: "example-owner" },
@@ -71,8 +71,8 @@ independently authenticated receipt. The CLI explains existing reason codes
 locally; it is not a second decision or permission to widen authority.
 
 The pipeline deliberately extracts `result.structuredContent` before calling
-`vizier explain`. In proxy 0.5.21 the raw MCP JSON-RPC envelope is not a verify
-response; passing it directly may report no findings despite the nested BLOCK.
+`vizier explain`. Pass the extracted verify response, not the raw MCP JSON-RPC
+envelope, so that the explanation is tied to the actual nested decision.
 An HTTP 200 or a process exit status alone is not a successful evaluation:
 require the expected decision and evaluation metadata, as above.
 
@@ -127,7 +127,8 @@ throwaway credential or key for a real integration.
 
 ## Published clients
 
-As checked on 2026-12-01, npm has SDK `0.5.18` and PyPI has `vizier-guard 0.3.5`.
+As checked on 2026-12-30, npm has SDK `0.5.19` and MCP Proxy `0.5.22`.
+The published Python baseline remains `vizier-guard 0.3.5`.
 Both releases verify `/v1/verify` receipt JWS signatures, so the published path
 runs the same `--signed` demo as current source. CI runs both modes (`--signed`
 and hash-only) against exactly these published versions.
@@ -138,7 +139,7 @@ directories so the demo cannot silently import the source versions:
 ```sh
 mkdir -p .wrangler/first-block-published
 npm install --prefix .wrangler/first-block-published --no-save \
-  @agenda-intelligence/vizier-sdk@0.5.18
+  @agenda-intelligence/vizier-sdk@0.5.19
 python3 -m venv .wrangler/first-block-published/venv
 .wrangler/first-block-published/venv/bin/python -m pip install 'vizier-guard[receipts]==0.3.5'
 VIZIER_DEMO_SDK="$PWD/.wrangler/first-block-published/node_modules/@agenda-intelligence/vizier-sdk/dist/index.js" \
@@ -170,7 +171,7 @@ the client verifies a returned JWS but tolerates its absence.
 
 ## What this proves
 
-| Check | npm 0.5.18 + PyPI 0.3.5 | Current source |
+| Check | npm SDK 0.5.19 + PyPI 0.3.5 | Current source |
 | --- | --- | --- |
 | Real local `/v1/verify` returns missing-grant BLOCK | Yes | Yes |
 | Client checks the request hash | Yes | Yes |
