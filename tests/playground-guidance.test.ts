@@ -8,7 +8,7 @@ describe("playground guidance in required grant mode", () => {
     expect(html).toContain('<link rel="canonical" href="https://vizier.example/">');
     expect(html).toContain('<meta property="og:type" content="website">');
     expect(html).toContain('<meta property="og:title" content="AI Agent Action Authorization | Vizier">');
-    expect(html).toContain('<meta property="og:description" content="Check signed AI agent permissions before a tool call or deployment. Get ALLOW, REVIEW or BLOCK with reasons; try a free missing-grant example.">');
+    expect(html).toContain('<meta property="og:description" content="Open-source AI agent authorization: check signed delegation before MCP tool calls or deployments. Try a free missing-grant BLOCK; nothing executes.">');
     expect(html).toContain('<header class="header">');
     expect(html).toContain('<nav class="links" aria-label="Primary navigation">');
     expect(html).toContain('<main>');
@@ -18,6 +18,11 @@ describe("playground guidance in required grant mode", () => {
     expect(html.indexOf('id="guard-one-release"')).toBeGreaterThan(html.indexOf('id="missing-grant"'));
     expect(html.indexOf('id="connect-mcp"')).toBeGreaterThan(html.indexOf('id="guard-one-release"'));
     expect(html).toContain("WORKER_DEPLOY_PILOT.md");
+    expect(html).toContain('https://github.com/vassiliylakhonin/vizier/tree/main/packages/mcp-proxy');
+    expect(html).toContain('https://github.com/vassiliylakhonin/vizier/blob/main/docs/DELEGATION_GRANTS.md#protected-mcp-proxy');
+    expect(html).toContain("checks configured tool calls before forwarding to a supported HTTP MCP server");
+    expect(html).toContain("calls that bypass the proxy are not protected");
+
     expect(html).toContain('<footer class="footer">');
     const jsonLd = html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)?.[1];
     expect(jsonLd).toBeDefined();

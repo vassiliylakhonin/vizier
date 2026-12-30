@@ -23,7 +23,7 @@ export function createPlaygroundHtml(
       ? "The deployment's grant policy is misconfigured. Evaluations fail closed; the operator must repair the configuration."
       : "Anonymous caller-supplied authority cannot authorize ALLOW. Other failed checks can produce BLOCK; unresolved authority or risk requires REVIEW.";
   const pageTitle = "AI Agent Action Authorization | Vizier";
-  const pageDescription = "Check signed AI agent permissions before a tool call or deployment. Get ALLOW, REVIEW or BLOCK with reasons; try a free missing-grant example.";
+  const pageDescription = "Open-source AI agent authorization: check signed delegation before MCP tool calls or deployments. Try a free missing-grant BLOCK; nothing executes.";
   const structuredData = {
     "@context": "https://schema.org",
     "@type": ["SoftwareApplication", "WebAPI"],
@@ -304,6 +304,8 @@ export function createPlaygroundHtml(
     <p id="grant-example-result" class="status" role="status">Expected: BLOCK with GRANT_REQUIRED. Without a principal-signed grant, an anonymous check never returns ALLOW, even inside the limit. This BLOCK means the grant is missing, not that the action is bad.</p>
     <p>Want to try your own case? Edit the request JSON in the example further down (agent, principal, action, authority, context). You get BLOCK or REVIEW, reason codes, the policy checks and a request hash. The decision uses deterministic rules, no LLM.</p>
     <p>A real ALLOW needs a grant the owner has signed for this agent and action. An API key alone does not replace it.</p>
+    <p>Looking to guard your own tools? Vizier is an open-source action authorization service. Its <a href="https://github.com/vassiliylakhonin/vizier/tree/main/packages/mcp-proxy">private MCP enforcement proxy</a> checks configured tool calls before forwarding to a supported HTTP MCP server. The <a href="https://github.com/vassiliylakhonin/vizier/blob/main/docs/DELEGATION_GRANTS.md#protected-mcp-proxy">setup guide</a> covers signed grants, allowed tools, upstream identity and protected credentials.</p>
+    <p>The hosted verification service does not intercept other tool calls automatically. The operator must enforce decisions and remove direct upstream access; calls that bypass the proxy are not protected.</p>
     <p><a href="#guard-one-release">Guard a real deployment</a> · <a href="#connect-mcp">Connect MCP</a> · <a href="#action-example">Edit a policy example</a></p>
     <p>Want to protect one existing Worker deployment? <a href="#guard-one-release">See the assisted deployment scope and request a private fit check</a>. The free example is not a production test.</p>
   </section>
