@@ -15,7 +15,7 @@ Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring pe
 [![Release](https://img.shields.io/github/v/release/vassiliylakhonin/vizier)](https://github.com/vassiliylakhonin/vizier/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Package release preparation:** the next source archives are SDK and Gated Deploy `0.5.19` and MCP Proxy `0.5.22`. The public install examples here retain the already-published npm versions (`0.5.18` / proxy `0.5.21`) until the new releases are verified on npm. The source service version moves with SDK/Gated Deploy; Python package publication is separate.
+**Published npm packages (verified 2026-12-30):** [SDK `0.5.19`](https://www.npmjs.com/package/@agenda-intelligence/vizier-sdk/v/0.5.19), [Gated Deploy `0.5.19`](https://www.npmjs.com/package/@agenda-intelligence/vizier-gated-deploy/v/0.5.19), and [MCP Proxy `0.5.22`](https://www.npmjs.com/package/@agenda-intelligence/vizier-mcp-proxy/v/0.5.22). Proxy and Gated Deploy depend on SDK `0.5.19`. Python publication is separate; the published Python baseline remains `vizier-guard 0.3.5`.
 
 [Two-minute npm result](docs/FIRST_BLOCK.md#first-explained-result-in-two-minutes) · [TypeScript and Python demo](docs/FIRST_BLOCK.md#current-source-signed-receipts) · [LangGraph before-action acceptance](docs/LANGGRAPH_BEFORE_ACTION.md) · [Signed delegation](#start-with-signed-delegation) · [API reference](https://vizier.agendamcp.dpdns.org/docs) · [Threat model](docs/THREAT_MODEL.md) · [Incident triage worksheet](docs/INCIDENT_TRIAGE.md)
 
@@ -59,7 +59,7 @@ VIZIER_DEMO_PYTHON="$PWD/.venv/bin/python" npm run demo:first-block -- --signed
 Expected: `BLOCK (GRANT_REQUIRED)` in both languages, verified request hashes and
 ES256 signatures, followed by rejection of tampered receipts. This checks current
 source. The [published-package path](docs/FIRST_BLOCK.md#published-clients) runs
-the same signed checks against the released clients, npm `0.5.18` and PyPI
+the same signed checks against the released clients, npm `0.5.19` and PyPI
 `vizier-guard 0.3.5`.
 
 `/.well-known/agent-card.json` and its `/.well-known/agent.json` alias publish
@@ -102,7 +102,7 @@ To prepare a deployment review locally with **Node.js 24+**:
 ```sh
 mkdir vizier-demo
 cd vizier-demo
-npm install @agenda-intelligence/vizier-sdk@0.5.18 @agenda-intelligence/vizier-gated-deploy@0.5.18
+npm install @agenda-intelligence/vizier-sdk@0.5.19 @agenda-intelligence/vizier-gated-deploy@0.5.19
 npx --no-install vizier-worker-deploy prepare \
   --scope node_modules/@agenda-intelligence/vizier-gated-deploy/examples/scope.json \
   --plan node_modules/@agenda-intelligence/vizier-gated-deploy/examples/plan.json
@@ -160,7 +160,7 @@ AI drafts. Humans decide.
 Install the TypeScript client (Node.js 24+):
 
 ```sh
-npm install @agenda-intelligence/vizier-sdk@0.5.18
+npm install @agenda-intelligence/vizier-sdk@0.5.19
 ```
 
 Supply `VIZIER_API_KEY` and `VIZIER_GRANT_FILE` to the trusted guard. For this example, the grant must bind `platform-owner` to `release-agent` and contain **exactly the `authority` object below**. Keep the private signer separate.
@@ -209,7 +209,7 @@ console.log("Authorized request:", result.receipt.id);
 
 Run `node authorize.mjs` after configuring those prerequisites. A valid authorization prints a receipt ID; a refusal throws. This example performs only the authorization request. Use the [deployment adapter](packages/gated-deploy/README.md) for the separate, version-specific execution workflow.
 
-`authorize()` validates the response contract, recomputes the request hash, and rejects `BLOCK`, `REVIEW`, expired grants, and mismatched delegation. It relies on the configured trusted service and HTTPS: the unsigned `receipt` object is not itself a signature. When the Worker has a receipt signing key and the request sends `X-Vizier-Receipt: jws`, enforcement responses also carry `receipt_jws` (ES256, verifiable against `/.well-known/jwks.json`). The published clients, npm `0.5.18` and PyPI `vizier-guard 0.3.5`, verify it against the JWKS when present; absence is tolerated by default, and opt-in `requireReceiptJws` (TypeScript) or `require_receipt_jws=True` (Python) makes a missing JWS an error. See the [versioned walkthrough](docs/FIRST_BLOCK.md). Execution, request immutability, idempotency, and replay controls remain the integration's responsibility.
+`authorize()` validates the response contract, recomputes the request hash, and rejects `BLOCK`, `REVIEW`, expired grants, and mismatched delegation. It relies on the configured trusted service and HTTPS: the unsigned `receipt` object is not itself a signature. When the Worker has a receipt signing key and the request sends `X-Vizier-Receipt: jws`, enforcement responses also carry `receipt_jws` (ES256, verifiable against `/.well-known/jwks.json`). The published clients, npm `0.5.19` and PyPI `vizier-guard 0.3.5`, verify it against the JWKS when present; absence is tolerated by default, and opt-in `requireReceiptJws` (TypeScript) or `require_receipt_jws=True` (Python) makes a missing JWS an error. See the [versioned walkthrough](docs/FIRST_BLOCK.md). Execution, request immutability, idempotency, and replay controls remain the integration's responsibility.
 
 ## Connect through MCP
 
@@ -304,7 +304,7 @@ See the [threat model](docs/THREAT_MODEL.md) and [security review](docs/SECURITY
 
 ## Status and evidence
 
-**Experimental.** The npm examples above pin version `0.5.18`. Evaluate the integration in your own sandbox before using it for consequential actions.
+**Experimental.** The SDK and Gated Deploy npm examples above pin version `0.5.19`. Evaluate the integration in your own sandbox before using it for consequential actions.
 
 The [maintainer's Worker deployment demo](docs/WORKER_DEPLOY_DEMO.md) records eight scenarios, including changed versions, out-of-scope targets, expired grants, missing approval, and replay. The report includes a [sanitized trace](docs/worker-deploy-live-demo-2026-10-13.json) and explains its limitations. It is owner-run testing, not independent customer adoption.
 

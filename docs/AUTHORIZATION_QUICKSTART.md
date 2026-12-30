@@ -94,7 +94,7 @@ requires a configured integration credential and grant, validates the service
 response and request hash, and refuses REVIEW, BLOCK, wrong identities, expired
 grants and caller-asserted provenance. The configured service and its HTTPS
 connection must be trusted: a `/v1/verify` receipt without `receipt_jws` is
-unsigned. The published `0.5.17` helper requests and verifies `receipt_jws` when
+unsigned. The published SDK `0.5.19` helper requests and verifies `receipt_jws` when
 present and tolerates an unsigned response unless you pass `requireReceiptJws`,
 which makes a missing JWS an error. See the [version table](FIRST_BLOCK.md#what-this-proves).
 

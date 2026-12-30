@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Prepare the next coordinated service/SDK/Gated Deploy version `0.5.19` and independent MCP proxy `0.5.22` with its exact SDK dependency. All three npm archives include the full MIT license and release-matched install commands, verified by the archive-install check. This preparation introduces no additional runtime behavior changes beyond version reporting, makes no claim that the new npm versions are published, and leaves the Python package unchanged. Existing published SDK validation remains pinned to `0.5.18` until the new package is verified on npm.
+- Prepared the coordinated service/SDK/Gated Deploy version `0.5.19` and independent MCP proxy `0.5.22` with its exact SDK dependency. All three npm archives include the full MIT license and release-matched install commands, verified by the archive-install check. The packaging change itself introduces no additional runtime behavior changes beyond version reporting. On 2026-12-30, SDK `0.5.19`, Gated Deploy `0.5.19` and MCP Proxy `0.5.22` were verified as published on npm, and the published SDK CI baseline is pinned to `0.5.19`. Python publication remains separate and its published baseline is unchanged.
 
 - Use signed quorum votes and an atomic D1 state transition for authorization. The model proxy and the three verification transports observe the same single-use voting rules.
 - Apply the verification policy consistently over REST, MCP and A2A. Isolate tenant session state and require an operator key for shared controls.
@@ -47,7 +47,7 @@
   plain explanation, who can fix it (owner, operator or agent) and which grant
   or policy setting to change. No model, no network, no re-evaluation; it cannot
   promise that a change leads to ALLOW. Unknown codes are listed, not guessed.
-  Not published to npm or PyPI.
+  Available in npm MCP Proxy `0.5.22`; `vizier explain` is not a PyPI package.
 
 ## npm MCP proxy 0.5.20 - 2026-12-23
 
