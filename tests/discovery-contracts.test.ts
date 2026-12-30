@@ -295,7 +295,9 @@ describe("machine-readable discovery contracts", () => {
         expect(html).toContain("Run the missing-grant example");
         expect(html).toContain("Run synthetic MCP check");
         expect(html).toContain("Copy the complete stateless MCP command");
-        expect(html).toContain('href="https://agendamcp.dpdns.org/work-with-vassiliy?src=vizier_worker#mcp-a2a-review">Request a scoped integration review quote</a>');
+        expect(html).toContain('href="https://agendamcp.dpdns.org/work-with-vassiliy?src=vizier_worker#mcp-a2a-review">Request a separate scoped protocol QA review</a>');
+        expect(html).toContain('href="https://github.com/vassiliylakhonin/vizier/blob/main/docs/INTEGRATION_OFFER.md">Read the deployment integration offer and acceptance scope</a>');
+        expect(html).toContain("Request a private deployment integration fit check");
         expect(html).toContain('href="https://github.com/vassiliylakhonin/vizier/blob/main/docs/FIRST_BLOCK.md#first-explained-result-in-two-minutes">Explain the first result with the npm CLI</a>');
         expect(html).not.toContain("src=npm_proxy");
       }
