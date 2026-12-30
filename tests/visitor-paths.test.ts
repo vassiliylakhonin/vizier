@@ -53,6 +53,30 @@ describe("five visitor paths (read-only local rendering)", () => {
     expect(research).toContain("not a production or Hawk cloud assessment");
     expect(research).toContain("does not establish authorization or external effects");
   });
+  it.each(["/", "/playground"])("links the separate pinned permission-scope replay on %s, including mobile rendering", async (path) => {
+    const desktop = await html(path);
+    const mobileResponse = await handleHttpRequest(new Request(origin + path, { headers: {
+      accept: "text/html",
+      "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile",
+    } }), config);
+    expect(mobileResponse.status).toBe(200);
+    expect(mobileResponse.headers.get("content-type")).toContain("text/html");
+    const mobile = await mobileResponse.text();
+    for (const page of [desktop, mobile]) {
+      const research = page.match(/<section[^>]+id="research-evidence"[\s\S]*?<\/section>/)?.[0];
+      expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1.0">');
+      expect(research).toBeDefined();
+      expect(research).toContain('href="https://github.com/vassiliylakhonin/vizier/blob/3253990233601b06de1d7d6ce93ada97bf0b1470/examples/authorization-to-effect-evidence/README.md#permission-scope-versus-task-need-and-observed-effect"');
+      expect(research).toContain("10 signed evaluator decisions and five synthetic observations");
+      expect(research).toContain("granted scope, task consent, task need and observed effects");
+      expect(research).toContain("Observations do not establish authorization");
+      expect(research).toContain("not production certification");
+      expect(research).toContain('href="https://github.com/vassiliylakhonin/vizier/blob/532d92bf80c4f64bc586d3f502d11191a734f968/examples/authorization-to-effect-evidence/README.md"');
+      expect(research).toContain("15 synthetic scenarios through pinned Vizier and Agenda source");
+      expect(research).toContain("blocked 12 unsupported");
+      expect(research).toContain("three matching cases still required human review");
+    }
+  });
   it("visitor 4/5: agent finds the exact public MCP and A2A endpoints and no anonymous authorization", async () => {
     const [manifest, card, guide] = await Promise.all([
       json("/.well-known/mcp.json"),
