@@ -140,7 +140,7 @@ existing name-scoped grants and configurations remain unchanged.
    Pin **every** allowed tool, with no extras. Use the same allowed-tool order
    in the signed authority. URL-encode each tool name with `encodeURIComponent`.
 3. Issue a new grant for that exact scope from the principal's protected signing
-   environment using the [grant instructions](../../docs/DELEGATION_GRANTS.md).
+   environment using the [grant instructions](https://github.com/vassiliylakhonin/vizier/blob/main/docs/DELEGATION_GRANTS.md#setting-it-up).
    With an already registered principal key, sign the locally saved scope:
    ```sh
    (umask 077; node scripts/mint-grant.mjs sign --key /operator/principal.jwk.json \
