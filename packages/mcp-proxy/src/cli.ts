@@ -38,12 +38,14 @@ Options:
   --agent-id <id>           Agent identifier (default: agent)
   --principal-id <id>       Principal identifier (default: principal)
   --guard-policy <file>    Operator-owned argument rules and source/sink labels
+  --tool-definition-pins <file>  Operator-approved SHA-256 map; requires signed grant
   -h, --help                Show this help message
 
 Environment Variables:
   VIZIER_PROXY_UPSTREAM_URL, VIZIER_PROXY_ALLOWED_TOOLS, VIZIER_BASE_URL,
   VIZIER_API_KEY, VIZIER_PROXY_PORT, VIZIER_PROXY_HOST, VIZIER_PROXY_CLIENT_TOKEN
-  VIZIER_PROXY_GRANT_MODE (optional|required), VIZIER_PROXY_GRANT_FILE
+  VIZIER_PROXY_GRANT_MODE (optional|required), VIZIER_PROXY_GRANT_FILE,
+  VIZIER_PROXY_TOOL_DEFINITION_PINS
   --grant-mode required --grant-file /operator/path/grant.jws
   Grant files are read for every tool call. Never pass private signing keys.
 `;
@@ -67,6 +69,7 @@ const configSchema = z.strictObject({
   agentId: z.string().trim().min(1).max(256).default("agent"),
   agentOwner: z.string().trim().min(1).max(256).nullable().default(null),
   guardPolicyFile: z.string().min(1).optional(),
+  toolDefinitionPinsFile: z.string().min(1).optional(),
   grantFile: z.string().min(1).optional(),
   grantMode: z.enum(["optional", "required"]).default("optional"),
   principalId: z.string().trim().min(1).max(256).default("principal"),
@@ -88,6 +91,7 @@ function loadConfig(): z.infer<typeof configSchema> {
       "principal-id": { type: "string" },
       "grant-file": { type: "string" },
       "guard-policy": { type: "string" },
+      "tool-definition-pins": { type: "string" },
       "grant-mode": { type: "string" },
     },
     strict: true,
@@ -116,6 +120,7 @@ function loadConfig(): z.infer<typeof configSchema> {
     agentId: values["agent-id"] ?? process.env.VIZIER_PROXY_AGENT_ID ?? "agent",
     agentOwner: process.env.VIZIER_PROXY_AGENT_OWNER ?? null,
     guardPolicyFile: values["guard-policy"],
+    toolDefinitionPinsFile: values["tool-definition-pins"] ?? process.env.VIZIER_PROXY_TOOL_DEFINITION_PINS,
     grantFile: values["grant-file"] ?? process.env.VIZIER_PROXY_GRANT_FILE,
     grantMode: values["grant-mode"] ?? process.env.VIZIER_PROXY_GRANT_MODE ?? "optional",
     principalId: values["principal-id"] ?? process.env.VIZIER_PROXY_PRINCIPAL_ID ?? "principal",
@@ -162,6 +167,7 @@ async function main(): Promise<void> {
   });
   const proxy = createMcpEnforcementProxy({
     ...(config.guardPolicyFile === undefined ? {} : { guardPolicy: JSON.parse(await readFile(config.guardPolicyFile, "utf8")) }),
+    ...(config.toolDefinitionPinsFile === undefined ? {} : { toolDefinitionPins: JSON.parse(await readFile(config.toolDefinitionPinsFile, "utf8")) }),
     integrationId: config.integrationId,
     clientBearerToken: config.clientBearerToken,
     upstreamId: config.upstreamId,
@@ -242,6 +248,7 @@ async function main(): Promise<void> {
         client_token_generated: config.clientTokenGenerated,
         upstream_origin: new URL(config.upstreamUrl).origin,
         allowed_tools: config.allowedTools,
+        tool_definition_pins_enabled: config.toolDefinitionPinsFile !== undefined,
       }),
     );
     // Preserve token bootstrap without echoing an existing operator credential

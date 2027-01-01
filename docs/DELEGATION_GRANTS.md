@@ -257,6 +257,12 @@ The existing API/client/upstream credentials are configured separately. Store
 only the compact grant in this file, not the private signing key. The CLI reads
 a regular file of at most 32 KiB per tool call; rotate it with an atomic rename
 before expiry. Missing, oversized or invalid replacement files stop forwarding.
+For an optional stricter definition-bound scope in the source MCP proxy, see
+[operator-approved tool definitions](../packages/mcp-proxy/README.md#operator-approved-tool-definitions-source-checkout-opt-in).
+The principal signs the exact fingerprinted targets, rather than the name-only
+targets above; the proxy must also load the separately reviewed descriptor pin
+map. This optional mode does not change existing grants or attest remote behavior.
+
 Client tool arguments cannot replace the operator grant. The grant is sent to
 Vizier only and is not forwarded to the upstream tool or included in proxy logs.
 

@@ -98,6 +98,8 @@ export interface McpEnforcementProxyOptions {
   readonly upstreamUrl: string;
   readonly upstreamBearerToken?: string;
   readonly allowedTools: readonly string[];
+  /** Opt-in, operator-reviewed SHA-256 fingerprints for every allowed tool. */
+  readonly toolDefinitionPins?: Readonly<Record<string, string>>;
   readonly agent: { readonly id: string; readonly owner: string | null };
   readonly principal: { readonly id: string };
   readonly verifier: McpProxyVerifier;
@@ -122,6 +124,7 @@ interface NormalizedOptions {
   readonly upstreamUrl: string;
   readonly upstreamBearerToken?: string;
   readonly allowedTools: ReadonlySet<string>;
+  readonly toolDefinitionPins?: ReadonlyMap<string, string>;
   readonly allowedTargets: readonly string[];
   readonly agent: { readonly id: string; readonly owner: string | null };
   readonly principal: { readonly id: string };
@@ -142,8 +145,36 @@ interface NormalizedOptions {
   };
 }
 
-function targetFor(upstreamId: string, toolName: string): string {
-  return `mcp://${upstreamId}/tools/${encodeURIComponent(toolName)}`;
+function targetFor(upstreamId: string, toolName: string, fingerprint?: string): string {
+  const target = `mcp://${upstreamId}/tools/${encodeURIComponent(toolName)}`;
+  return fingerprint === undefined ? target : `${target}#sha256=${fingerprint}`;
+}
+
+/** Hash the complete advertised descriptor, including schema, description and metadata. */
+export async function fingerprintToolDefinition(definition: unknown): Promise<string> {
+  assertJsonComplexity(definition);
+  if (!isObject(definition) || !isObject(definition.inputSchema) ||
+      definition.inputSchema.type !== "object" ||
+      typeof definition.name !== "string" ||
+      toolNameSchema.safeParse(definition.name).data !== definition.name) {
+    throw new TypeError("Invalid tool definition.");
+  }
+  return hashCanonicalJson({ format: "vizier-mcp-tool-definition-v1", definition });
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizePins(value: unknown, allowedTools: readonly string[]): ReadonlyMap<string, string> | undefined {
+  if (value === undefined) return undefined;
+  if (!isObject(value)) throw new TypeError("Tool definition pins must be an object.");
+  const entries = Object.entries(value);
+  const pins = new Map(entries.map(([name, hash]) => [name, z.string().regex(/^[0-9a-f]{64}$/).parse(hash)]));
+  if (pins.size !== allowedTools.length || allowedTools.some((name) => !pins.has(name))) {
+    throw new TypeError("Tool definition pins must cover exactly the allowed tools.");
+  }
+  return pins;
 }
 
 function boundedTimeout(value: number | undefined, name: string): number {
@@ -206,6 +237,10 @@ function normalizeOptions(options: McpEnforcementProxyOptions): NormalizedOption
   if (requireSignedGrant && options.delegationGrant === undefined) {
     throw new TypeError("Strict proxy mode requires an operator-supplied delegation grant.");
   }
+  const toolDefinitionPins = normalizePins(options.toolDefinitionPins, allowedTools);
+  if (toolDefinitionPins !== undefined && !requireSignedGrant) {
+    throw new TypeError("Tool definition pins require signed delegation mode.");
+  }
   if (typeof options.delegationGrant === "string") {
     z.string().min(1).max(32_768).parse(options.delegationGrant);
   }
@@ -225,7 +260,8 @@ function normalizeOptions(options: McpEnforcementProxyOptions): NormalizedOption
             .parse(options.upstreamBearerToken),
         }),
     allowedTools: new Set(allowedTools),
-    allowedTargets: allowedTools.map((name) => targetFor(upstreamId, name)),
+    ...(toolDefinitionPins === undefined ? {} : { toolDefinitionPins }),
+    allowedTargets: allowedTools.map((name) => targetFor(upstreamId, name, toolDefinitionPins?.get(name))),
     agent: {
       id: identifierSchema.parse(options.agent.id),
       owner:
@@ -478,7 +514,7 @@ function upstreamHeaders(
     Accept: "application/json, text/event-stream",
     "Content-Type": "application/json",
     "MCP-Protocol-Version": request.headers.get("MCP-Protocol-Version") ?? "",
-    "Mcp-Method": request.headers.get("Mcp-Method") ?? "",
+    "Mcp-Method": body.method,
   });
   if (body.method === "tools/call" && typeof body.params.name === "string") {
     headers.set("Mcp-Name", body.params.name);
@@ -522,6 +558,45 @@ function filterTools(
   };
 }
 
+// In pinned mode, only an unambiguous, complete catalog can establish a match.
+async function checkedPinnedCatalog(
+  response: Record<string, unknown>,
+  pins: ReadonlyMap<string, string>,
+): Promise<Record<string, unknown>> {
+  const result = response.result;
+  if (response.error !== undefined || !isObject(result) ||
+      result.nextCursor !== undefined || !Array.isArray(result.tools)) {
+    throw new Error("Complete tools/list required.");
+  }
+  const names = new Set<string>();
+  const matched: Record<string, unknown>[] = [];
+  for (const tool of result.tools) {
+    if (!isObject(tool) || typeof tool.name !== "string" ||
+        toolNameSchema.safeParse(tool.name).data !== tool.name || names.has(tool.name)) {
+      throw new Error("Ambiguous tool definition.");
+    }
+    names.add(tool.name);
+    const expected = pins.get(tool.name);
+    if (expected !== undefined) {
+      if (await fingerprintToolDefinition(tool) !== expected) throw new Error("Tool definition changed.");
+      matched.push(tool);
+    }
+  }
+  if (matched.length !== pins.size) throw new Error("Approved tool definition unavailable.");
+  return { ...response, result: { ...result, tools: matched } };
+}
+
+async function verifyPinnedCatalogAtDispatch(request: Request, body: McpRequest, options: NormalizedOptions): Promise<void> {
+  const pins = options.toolDefinitionPins;
+  if (pins === undefined) return;
+  const list: McpRequest = {
+    jsonrpc: "2.0", id: crypto.randomUUID(), method: "tools/list",
+    params: { _meta: body.params._meta },
+  };
+  const reply = await forward(request, list, JSON.stringify(list), options);
+  await checkedPinnedCatalog(reply, pins);
+}
+
 function discoveryResponse(body: McpRequest): Record<string, unknown> {
   return {
     jsonrpc: "2.0",
@@ -548,7 +623,7 @@ function verificationRequest(
     principal: { ...options.principal },
     action: {
       type: MCP_PROXY_ACTION_TYPE,
-      target: targetFor(options.upstreamId, toolName),
+      target: targetFor(options.upstreamId, toolName, options.toolDefinitionPins?.get(toolName)),
       parameters: { tool_name: toolName, arguments: structuredClone(argumentsValue) },
     },
     authority: {
@@ -572,7 +647,9 @@ async function handleToolCall(
   const startedAt = performance.now();
   const toolName = toolNameSchema.safeParse(body.params.name);
   const argumentsValue = jsonObjectSchema.safeParse(body.params.arguments);
-  if (!toolName.success || !argumentsValue.success) {
+  if (!toolName.success || !argumentsValue.success ||
+      (options.toolDefinitionPins !== undefined && (body.params.name !== toolName.data ||
+        Object.keys(body.params).some((key) => !["_meta", "name", "arguments"].includes(key))))) {
     return mcpError(
       body.id,
       -32602,
@@ -729,9 +806,28 @@ async function handleToolCall(
       },
     );
   }
+  if (options.toolDefinitionPins !== undefined) {
+    try {
+      await verifyPinnedCatalogAtDispatch(request, body, options);
+      // The catalog check adds latency: do not dispatch under an expired grant.
+      if (Date.parse(decision.receipt.grant!.expires_at) <= options.now().getTime()) {
+        throw new Error("Grant expired before dispatch.");
+      }
+    } catch {
+      options.log({ event: "vizier.mcp_proxy.completed", integration_id: options.integrationId,
+        request_id: requestId, tool_name: toolName.data, outcome: "denied", decision: "BLOCK",
+        reason_codes: ["TOOL_DEFINITION_UNCONFIRMED"], receipt_id: decision.receipt.id,
+        duration_ms: Math.round(performance.now()-startedAt) });
+      return mcpError(body.id, -32003, "Approved tool definition or current grant could not be confirmed.", 200,
+        { decision: "BLOCK", code: "TOOL_DEFINITION_UNCONFIRMED",
+          recovery: "Stop and request operator review. Do not replace pins or grants automatically." });
+    }
+  }
   try {
     options.sessionGuard.beforeForward(toolName.data);
-    const upstreamResponse = await forward(request, body, serialized, options);
+    const outbound = options.toolDefinitionPins === undefined ? serialized :
+      JSON.stringify({ ...body, params: { _meta: body.params._meta, name: toolName.data, arguments: argumentsValue.data } });
+    const upstreamResponse = await forward(request, body, outbound, options);
     options.log({
       event: "vizier.mcp_proxy.completed",
       integration_id: options.integrationId,
@@ -831,14 +927,18 @@ export function createMcpEnforcementProxy(
         return jsonResponse(discoveryResponse(parsed.body));
       }
       try {
+        if (options.toolDefinitionPins !== undefined && Object.keys(parsed.body.params).some((key) => key !== "_meta")) {
+          throw new Error("Pinned discovery requires a complete catalog.");
+        }
         const response = await forward(
           request,
           parsed.body,
-          parsed.serialized,
+          options.toolDefinitionPins === undefined ? parsed.serialized : JSON.stringify(parsed.body),
           options,
         );
         return jsonResponse(
-          filterTools(response, options.allowedTools),
+          options.toolDefinitionPins === undefined ? filterTools(response, options.allowedTools) :
+            await checkedPinnedCatalog(response, options.toolDefinitionPins),
         );
       } catch {
         return mcpError(
