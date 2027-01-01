@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prepared the independent MCP Proxy `0.5.23` candidate with the existing exact SDK `0.5.19` dependency. Adds the opt-in operator-approved tool-definition pin enforcement introduced in #231: exact fingerprinted signed targets, complete catalog validation before dispatch, and fail-closed handling of missing, changed or ambiguous definitions. Existing name-scoped configurations are unchanged. The release candidate does not establish remote implementation integrity or atomic catalog-to-call behavior. npm publication is separate; no SDK, Gated Deploy, Worker or Python version change.
+
 - Prepared the coordinated service/SDK/Gated Deploy version `0.5.19` and independent MCP proxy `0.5.22` with its exact SDK dependency. All three npm archives include the full MIT license and release-matched install commands, verified by the archive-install check. The packaging change itself introduces no additional runtime behavior changes beyond version reporting. On 2026-12-30, SDK `0.5.19`, Gated Deploy `0.5.19` and MCP Proxy `0.5.22` were verified as published on npm, and the published SDK CI baseline is pinned to `0.5.19`. Python publication remains separate and its published baseline is unchanged.
 
 - Use signed quorum votes and an atomic D1 state transition for authorization. The model proxy and the three verification transports observe the same single-use voting rules.

@@ -20,13 +20,13 @@ receipt-verification demo, see the [first-BLOCK walkthrough](https://github.com/
 
 ## ⚡ Quickstart
 
-Requires Node.js 24+. Install proxy 0.5.22 with its exact SDK dependency 0.5.19. The release preparation adds the MIT license and synchronizes the packaged installation instructions.
+Requires Node.js 24+. This guide targets proxy 0.5.23 with its exact SDK dependency 0.5.19. Use the registry command below once 0.5.23 is published; before publication, use a source-built local tarball as described in the pinned-definition example. 0.5.22 remains the previous published version.
 For real enforcement, set the integration credential
 `VIZIER_API_KEY` and a distinct client bearer token `VIZIER_PROXY_CLIENT_TOKEN`
 in the operator's protected environment rather than passing secrets on the command line:
 
 ```bash
-npm install @agenda-intelligence/vizier-sdk@0.5.19 @agenda-intelligence/vizier-mcp-proxy@0.5.22
+npm install @agenda-intelligence/vizier-sdk@0.5.19 @agenda-intelligence/vizier-mcp-proxy@0.5.23
 npx --no-install vizier-mcp-proxy \
   --upstream http://localhost:3000/mcp \
   --tools "query_db,execute_command,fetch_api" \
@@ -153,6 +153,24 @@ existing name-scoped grants and configurations remain unchanged.
 
    ```sh
    VIZIER_PROXY_UPSTREAM_ID=filesystem node packages/mcp-proxy/dist/cli.js \
+     --upstream http://localhost:3000/mcp --tools write_file \
+     --agent-id coding-agent-01 --principal-id platform-team \
+     --grant-mode required --grant-file /operator/grant.jws \
+     --tool-definition-pins /operator/pins.json
+   ```
+
+   To use a locally built 0.5.23 tarball before publication, run
+   `npm pack --workspace @agenda-intelligence/vizier-mcp-proxy` from the
+   built checkout and install that archive in a clean operator directory
+   alongside the exact SDK 0.5.19. Use the absolute local tarball path.
+   In step 2, from that installation directory, import the helper with
+   `import { fingerprintToolDefinition } from "@agenda-intelligence/vizier-mcp-proxy";`
+   instead of the source-build import (the principal still signs in a
+   separate protected environment). Start the installed CLI with the same
+   reviewed pins and signed scope:
+
+   ```sh
+   VIZIER_PROXY_UPSTREAM_ID=filesystem npx --no-install vizier-mcp-proxy \
      --upstream http://localhost:3000/mcp --tools write_file \
      --agent-id coding-agent-01 --principal-id platform-team \
      --grant-mode required --grant-file /operator/grant.jws \
