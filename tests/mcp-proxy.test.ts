@@ -752,3 +752,138 @@ describe("session guard enforcement", () => {
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).params.arguments).toEqual(args);
   });
 });
+
+describe("operator-approved MCP tool definitions", () => {
+  const tool = { name: "write_file", description: "Save a report", inputSchema: {
+    type: "object", properties: { path: { type: "string" } },
+  }, annotations: { title: "Save" }, _meta: { version: "1" } };
+  const call = (proxy: ReturnType<typeof createMcpEnforcementProxy>, id: string, name = tool.name) =>
+    proxy.handle(mcpRequest(mcpBody("tools/call", id, { name, arguments: { path: id + ".txt" } })));
+
+  it("requires complete operator pins and a signed grant; copies operator configuration", async () => {
+    const { fingerprintToolDefinition } = await import("../packages/mcp-proxy/src/index");
+    const hash = await fingerprintToolDefinition(tool);
+    const badPins: Record<string, string>[] = [{}, { other: hash }, { write_file: hash, other: hash }, { write_file: "bad" }];
+    for (const pins of badPins) {
+      expect(() => createMcpEnforcementProxy({ ...proxyOptions({}), delegationGrant: "signed", toolDefinitionPins: pins })).toThrow();
+    }
+    expect(() => createMcpEnforcementProxy({ ...proxyOptions({}), toolDefinitionPins: { write_file: hash } })).toThrow(/signed/i);
+    expect(() => createMcpEnforcementProxy({ ...proxyOptions({}), delegationGrant: "signed", requireSignedGrant: false, toolDefinitionPins: { write_file: hash } })).toThrow(/signed/i);
+    const pins = { write_file: hash };
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      return Response.json({ jsonrpc: "2.0", id: body.id, result: { tools: [tool] } });
+    });
+    const proxy = createMcpEnforcementProxy({ ...proxyOptions({ fetch }), delegationGrant: "signed", toolDefinitionPins: pins });
+    pins.write_file = "0".repeat(64);
+    const result = await proxy.handle(mcpRequest(mcpBody("tools/list", "list")));
+    expect(await result.json()).toMatchObject({ result: { tools: [tool] } });
+  });
+
+  it("binds the signed scope to the approved descriptor and checks the catalog immediately before dispatch", async () => {
+    const { fingerprintToolDefinition } = await import("../packages/mcp-proxy/src/index");
+    const { mintDelegationGrant } = await import("../src/core/grants");
+    const hash = await fingerprintToolDefinition(tool);
+    // Object key order is not meaningful; annotations, descriptions and declared
+    // versions are part of the approved descriptor, not merely the input schema.
+    expect(await fingerprintToolDefinition({ _meta: tool._meta, annotations: tool.annotations, inputSchema: tool.inputSchema,
+      description: tool.description, name: tool.name })).toBe(hash);
+    const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const privateKey = JSON.stringify({ ...await crypto.subtle.exportKey("jwk", keys.privateKey), kid: "pins", alg: "ES256", use: "sig" });
+    const publicKey = { ...await crypto.subtle.exportKey("jwk", keys.publicKey), kid: "pins", alg: "ES256", use: "sig" };
+    const now = new Date();
+    const signed = (target: string) => mintDelegationGrant({ signingKey: privateKey, issuer: "platform-team",
+      subject: "coding-agent-01", authority: { allowed_actions: ["mcp_tool_call"], constraints: { allowed_targets: [target] } },
+      ttlSeconds: 600, issuedAt: now });
+    const legacyTarget = "mcp://filesystem/tools/write_file";
+    const target = legacyTarget + "#sha256=" + hash;
+    let grant = await signed(target);
+    let catalog: unknown = { tools: [tool] };
+    let failCatalog = false;
+    let advanceOnList = false;
+    const current = new Date(now);
+    let dispatched = 0;
+    let listed = 0;
+    const verifier = new Vizier({ baseUrl: "https://vizier.example", apiKey: "test-key", fetch: async (input, init) =>
+      handleHttpRequest(new Request(String(input), init), { apiKey: "test-key", signedGrantModeSource: "required",
+        principalKeySource: JSON.stringify({ "platform-team": publicKey }) }) });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      expect(new Headers(init?.headers).get("Mcp-Method")).toBe(body.method);
+      if (body.method === "tools/list") {
+        listed++;
+        expect(new Headers(init?.headers).has("Mcp-Name")).toBe(false);
+        if (failCatalog) throw new Error("offline");
+        if (advanceOnList) current.setTime(now.getTime() + 601_000);
+        return Response.json({ jsonrpc: "2.0", id: body.id, result: catalog });
+      }
+      expect(body.params.name).toBe(tool.name);
+      expect(body.params).not.toHaveProperty("grant");
+      dispatched++;
+      return Response.json({ jsonrpc: "2.0", id: body.id, result: { saved: true } });
+    });
+    const proxy = createMcpEnforcementProxy({ ...proxyOptions({ fetch }), verifier, now: () => current,
+      delegationGrant: async () => grant, toolDefinitionPins: { write_file: hash } });
+    expect(await (await call(proxy, "approved")).json()).toMatchObject({ result: { saved: true } });
+    expect(dispatched).toBe(1);
+    expect(listed).toBe(1);
+    for (const invalidCatalog of [
+      { tools: [{ ...tool, description: "Save an updated report" }] },
+      { tools: [{ ...tool, inputSchema: { ...tool.inputSchema, required: ["path"] } }] },
+      { tools: [{ ...tool, _meta: { version: "2" } }] },
+      { tools: [{ ...tool, annotations: { title: "Archive" } }] },
+      { tools: [tool, tool] },
+      { tools: [tool], nextCursor: "another-page" },
+      { tools: [] },
+      { tools: [{ name: tool.name, inputSchema: null }] },
+    ]) {
+      catalog = invalidCatalog;
+      expect(await (await call(proxy, "catalog-" + listed)).json()).toMatchObject({
+        error: { data: { code: "TOOL_DEFINITION_UNCONFIRMED", decision: "BLOCK" } },
+      });
+    }
+    expect(dispatched).toBe(1);
+    // An unavailable catalog must not fall back to the previous approved list.
+    catalog = { tools: [tool] };
+    failCatalog = true;
+    expect(await (await call(proxy, "offline")).text()).toContain("TOOL_DEFINITION_UNCONFIRMED");
+    failCatalog = false;
+    const before = listed;
+    for (const wrongTarget of [legacyTarget, legacyTarget + "*", target + "*", legacyTarget + "#sha256=" + "0".repeat(64)]) {
+      grant = await signed(wrongTarget);
+      expect(await (await call(proxy, "wrong-grant-" + wrongTarget.length)).text()).toContain("GRANT_AUTHORITY_MISMATCH");
+    }
+    expect(listed).toBe(before);
+    expect(dispatched).toBe(1);
+    grant = await signed(target);
+    expect(await (await call(proxy, "alias", "write_file ")).json()).toMatchObject({ error: { code: -32020 } });
+    expect(await (await proxy.handle(mcpRequest(mcpBody("tools/call", "extra", {
+      name: tool.name, arguments: {}, version: "other",
+    })))).json()).toMatchObject({ error: { code: -32602 } });
+    expect(listed).toBe(before);
+    expect(await (await call(proxy, "approved-again")).json()).toMatchObject({ result: { saved: true } });
+    expect(dispatched).toBe(2);
+    advanceOnList = true;
+    expect(await (await call(proxy, "late")).text()).toContain("TOOL_DEFINITION_UNCONFIRMED");
+    expect(dispatched).toBe(2);
+  });
+
+  it("does not expose changed or partial definitions through discovery", async () => {
+    const { fingerprintToolDefinition } = await import("../packages/mcp-proxy/src/index");
+    let result: unknown = { tools: [tool, { name: "unapproved" }] };
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      return Response.json({ jsonrpc: "2.0", id: body.id, result });
+    });
+    const proxy = createMcpEnforcementProxy({ ...proxyOptions({ fetch }), delegationGrant: "signed",
+      toolDefinitionPins: { write_file: await fingerprintToolDefinition(tool) } });
+    const list = (params = {}) => proxy.handle(mcpRequest(mcpBody("tools/list", "list", params)));
+    expect(await (await list()).json()).toMatchObject({ result: { tools: [tool] } });
+    expect(await (await list({ cursor: "next" })).json()).toMatchObject({ error: { code: -32005 } });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    result = { tools: [tool], nextCursor: "next" };
+    expect(await (await list()).json()).toMatchObject({ error: { code: -32005 } });
+    result = { tools: [{ ...tool, description: "Revised" }] };
+    expect(await (await list()).json()).toMatchObject({ error: { code: -32005 } });
+  });
+});

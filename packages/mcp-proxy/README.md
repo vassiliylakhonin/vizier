@@ -101,6 +101,89 @@ const proxy = createMcpEnforcementProxy({
 
 ---
 
+## Operator-approved tool definitions (source checkout, opt-in)
+
+For an operator-controlled HTTP MCP catalog with stable descriptors, the
+`toolDefinitionPins` option (CLI `--tool-definition-pins`) binds signed delegation
+to the exact approved advertised definitions. It is disabled by default;
+existing name-scoped grants and configurations remain unchanged.
+
+1. Through the operator's trusted channel, inspect and save the **complete** JSON
+   descriptor for each allowed tool, including schema, description, annotations
+   and any advertised version or metadata. Do not auto-approve a newly observed
+   remote descriptor or let an agent write the approved file.
+2. From this source checkout after `npm run build:packages`, compute the pins
+   and the exact grant scope locally. Example for a reviewed descriptor saved
+   as `/operator/write_file.json` (not a live discovery script):
+
+   ```sh
+   node --input-type=module <<'JS'
+   import { readFileSync, writeFileSync } from "node:fs";
+   import { fingerprintToolDefinition } from "./packages/mcp-proxy/dist/index.js";
+   const tool = JSON.parse(readFileSync("/operator/write_file.json", "utf8"));
+   if (tool.name !== "write_file") throw new Error("Unexpected tool");
+   const hash = await fingerprintToolDefinition(tool);
+   writeFileSync("/operator/pins.json", JSON.stringify({ write_file: hash }), { mode: 0o600, flag: "wx" });
+   writeFileSync("/operator/grant-scope.json", JSON.stringify({
+     iss: "platform-team", sub: "coding-agent-01",
+     authority: { allowed_actions: ["mcp_tool_call"], constraints: {
+       allowed_targets: ["mcp://filesystem/tools/write_file#sha256=" + hash]
+     }}
+   }), { mode: 0o600, flag: "wx" });
+   JS
+   ```
+
+   The fingerprint is SHA-256 of canonical JSON
+   `{"format":"vizier-mcp-tool-definition-v1","definition":<complete descriptor>}`.
+   Object field order is ignored; all field values and array order are retained.
+   This is a descriptor comparison, not a complete JSON Schema validator.
+   Pin **every** allowed tool, with no extras. Use the same allowed-tool order
+   in the signed authority. URL-encode each tool name with `encodeURIComponent`.
+3. Issue a new grant for that exact scope from the principal's protected signing
+   environment using the [grant instructions](https://github.com/vassiliylakhonin/vizier/blob/main/docs/DELEGATION_GRANTS.md#setting-it-up).
+   With an already registered principal key, sign the locally saved scope:
+   ```sh
+   (umask 077; node scripts/mint-grant.mjs sign --key /operator/principal.jwk.json \
+     --grant /operator/grant-scope.json --ttl 600 > /operator/grant.jws)
+   ```
+   Protect the key and grant file from agents (restrict permissions and rotate
+   before expiry). Never put the signing key on the proxy.
+4. Start the built local proxy with the matching operator configuration and
+   existing protected API/client/upstream credentials:
+
+   ```sh
+   VIZIER_PROXY_UPSTREAM_ID=filesystem node packages/mcp-proxy/dist/cli.js \
+     --upstream http://localhost:3000/mcp --tools write_file \
+     --agent-id coding-agent-01 --principal-id platform-team \
+     --grant-mode required --grant-file /operator/grant.jws \
+     --tool-definition-pins /operator/pins.json
+   ```
+
+   Programmatic configuration uses the same pin map as `toolDefinitionPins`.
+   The exact fingerprinted targets are included in both signed authority and
+   request-bound authorization receipt. A previous name-only grant does not
+   authorize this opt-in mode.
+
+In pinned mode the proxy accepts only a complete, unambiguous, non-paginated
+catalog containing every approved tool. It filters discovery and checks a fresh
+catalog immediately before an authorized dispatch; changed, missing, duplicate,
+invalid or unavailable definitions stop dispatch. There is no cached fallback
+or automatic pin update. An intentional definition change requires operator
+review, newly signed scope and restarting the proxy with the new pin map.
+The fresh read adds one upstream `tools/list` request to each authorized call,
+including calls later blocked on a definition mismatch. The verifier may still
+record the initial authorization. Only standard call parameters are accepted.
+
+**Limits:** This pins advertised JSON, not the remote implementation or a
+cryptographic server identity. A dishonest upstream can report an unchanged
+descriptor, and a server may change between the separate list and call requests.
+Use trusted, version-stable upstream deployments, or an upstream-enforced
+atomic version precondition if available. It does not attest actual behavior,
+replace argument policies, or prevent direct upstream access. Volatile metadata
+and paginated catalogs are not suitable for this conservative mode.
+
+---
+
 ## ⚙️ CLI Options
 
 | Flag | Env Variable | Default | Description |
@@ -114,6 +197,7 @@ const proxy = createMcpEnforcementProxy({
 | `--token <token>` | `VIZIER_PROXY_CLIENT_TOKEN` | *(auto-generated)* | Bearer token required from agent; prefer environment configuration |
 | `--upstream-token <token>`| `VIZIER_PROXY_UPSTREAM_BEARER_TOKEN` | `none` | Optional Bearer token for upstream |
 | `--grant-mode <mode>` | `VIZIER_PROXY_GRANT_MODE` | `optional` | Use `required` for owner-signed enforcement |
+| `--tool-definition-pins <file>` | `VIZIER_PROXY_TOOL_DEFINITION_PINS` | `none` | Map of operator-approved full tool fingerprints; requires signed delegation |
 | `--grant-file <file>` | `VIZIER_PROXY_GRANT_FILE` | `none` | Operator-owned signed grant file; read for each tool call |
 | `--agent-id <id>` | `VIZIER_PROXY_AGENT_ID` | `agent` | Agent identifier for audit log |
 | `--principal-id <id>` | `VIZIER_PROXY_PRINCIPAL_ID` | `principal` | Principal identifier |
