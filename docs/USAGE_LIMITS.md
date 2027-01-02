@@ -67,3 +67,43 @@ a `BLOCK` rather than a second `ALLOW`.
 
 Evaluation-only paths (no credential) evaluate against the same ledger but
 never count into it.
+
+## Integration diagnostic: repeat issuance
+
+A signed grant is delegated authority, not a record of the user's original
+confirmation event. Single-use consumption is keyed to the grant's `jti`;
+a freshly signed grant has independent authority. Even an identical
+`context.request_id` is a correlation label, not proof of the same consent.
+
+The offline integration diagnostic in
+[`tests/usage-limits.test.ts`](../tests/usage-limits.test.ts) exercises the
+actual authorization entry point with locally generated signing keys, an
+in-memory SQLite surrogate for D1, a fixed clock and no network or executor.
+Run the focused test in an installed development checkout:
+
+```sh
+npm test -- tests/usage-limits.test.ts -t "repeat issuance integration diagnostic"
+```
+
+| Synthetic fixture | Expected decisions |
+| --- | --- |
+| Re-present one single-use grant with the same or a new request ID | First ALLOW, both retries BLOCK (`GRANT_ALREADY_USED`) |
+| A trusted issuer signs another grant for the same action and correlation label | ALLOW; new signed authority, not proof of another real confirmation |
+| Distinct synthetic approval and newly signed grant for the same action | ALLOW |
+| Fresh single-use grants retain a common signed `usage.id` and a one-call cap in the same window | One ALLOW, one BLOCK (`USAGE_CALL_LIMIT_EXCEEDED`), including concurrent admission |
+| A caller changes only the requested usage scope but not the signed grant | BLOCK (`GRANT_AUTHORITY_MISMATCH`) |
+| A trusted issuer signs a different usage scope | Both independently scoped first calls ALLOW |
+
+The integration (outside Vizier) should bind issuance to a stable, trusted
+confirmation identity and the intended canonical action/allowance. A shared
+signed usage scope can bound repeated admissions **within its configured fixed
+window**; a different signed scope or later window has its own allowance. For
+one-time consent across issuance/retry/recovery, the trusted issuer may need
+a durable consent ledger and the executor an idempotent sink. Distinct
+legitimate approvals must not be collapsed merely because their actions match.
+Background: [Xu et al., Beyond Single-Use Tokens (2026)](https://arxiv.org/abs/2608.01710).
+
+These expected results document existing behavior, not a discovered
+vulnerability or a new consent schema. The fixture does not model real
+human consent, authorization issuer compromise, a distributed D1 service,
+external payment, settlement, or actual downstream effects.
