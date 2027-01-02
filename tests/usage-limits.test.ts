@@ -2,7 +2,7 @@ import { webcrypto } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { readFileSync } from "node:fs";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { D1Database } from "@cloudflare/workers-types";
 
 import { mintDelegationGrant } from "../src/core/grants";
@@ -241,6 +241,115 @@ describe("per-window usage bounds", () => {
     expect((await post(request(a, ga), opts)).decision).toBe("ALLOW");
     expect((await post(request(a, ga), opts)).decision).toBe("BLOCK");
     expect((await post(request(b, gb), opts)).decision).toBe("ALLOW");
+  });
+
+  describe("repeat issuance integration diagnostic (offline)", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
+      vi.stubGlobal("fetch", async () => {
+        throw new Error("Unexpected network request in local diagnostic");
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    // This is just an integration correlation label, not authenticated consent.
+    // The fixture signer is trusted and its key never leaves this process.
+    const correlated = (authority: unknown, grant: string, requestId = "approval-demo-a") => ({
+      ...request(authority, grant),
+      context: { request_id: requestId, timestamp: null, source: "rest" },
+    });
+
+    const consumedCount = (mem: DatabaseSync) =>
+      (mem.prepare("SELECT COUNT(*) AS n FROM consumed_grants").get() as { n: number }).n;
+
+    it("spends one jti but treats fresh owner-signed grants as separate permissions", async () => {
+      const authority = { allowed_actions: ["purchase"], constraints: { max_amount: 10_000, currency: "USD" } };
+      const { grant: original, mint, principalKeySource } = await setup(authority, { singleUse: true });
+      const { db, mem } = createD1();
+      const opts = { principalKeySource, db };
+      try {
+        const first = await post(correlated(authority, original), opts);
+        const same = await post(correlated(authority, original), opts);
+        const retry = await post(correlated(authority, original, "retry-demo"), opts);
+        expect(first.decision).toBe("ALLOW");
+        for (const result of [same, retry]) {
+          expect(result.decision).toBe("BLOCK");
+          expect(result.reason_codes).toContain("GRANT_ALREADY_USED");
+        }
+
+        // Model an integration reissuing against the same external event, not
+        // an unauthorized agent forging a grant. A new signed jti is separate
+        // authority; matching request IDs do not establish user consent.
+        const renewed = await mint(authority);
+        expect((await post(correlated(authority, renewed), opts)).decision).toBe("ALLOW");
+        const distinctApproval = await mint(authority);
+        expect((await post(correlated(authority, distinctApproval, "approval-demo-b"), opts)).decision).toBe("ALLOW");
+        expect(consumedCount(mem)).toBe(3);
+      } finally {
+        mem.close();
+      }
+    });
+
+    it("retains a signed usage cap across fresh single-use grants for the same scope", async () => {
+      const authority = usageAuthority({ id: "stable-scope", max_calls: 1 });
+      const { grant: original, mint, principalKeySource } = await setup(authority, { singleUse: true });
+      const { db, mem } = createD1();
+      const opts = { principalKeySource, db };
+      try {
+        expect((await post(correlated(authority, original), opts)).decision).toBe("ALLOW");
+        const renewed = await mint(authority);
+        const result = await post(correlated(authority, renewed, "retry-demo"), opts);
+        expect(result.decision).toBe("BLOCK");
+        expect(result.reason_codes).toContain("USAGE_CALL_LIMIT_EXCEEDED");
+        expect(ledger(mem).c).toBe(1);
+        expect(consumedCount(mem)).toBe(1);
+      } finally {
+        mem.close();
+      }
+    });
+
+    it("shares the last slot across concurrent fresh single-use grants with a stable usage id", async () => {
+      const authority = usageAuthority({ id: "stable-scope", max_calls: 1 });
+      const { grant: original, mint, principalKeySource } = await setup(authority, { singleUse: true });
+      const renewed = await mint(authority);
+      const { db, mem } = createD1();
+      const opts = { principalKeySource, db };
+      try {
+        const results = await Promise.all([original, renewed].map((grant) => post(correlated(authority, grant), opts)));
+        expect(results.filter((out) => out.decision === "ALLOW")).toHaveLength(1);
+        expect(results.filter((out) => out.decision === "BLOCK" && out.reason_codes.includes("USAGE_CALL_LIMIT_EXCEEDED"))).toHaveLength(1);
+        expect(ledger(mem).c).toBe(1);
+        expect(consumedCount(mem)).toBe(1);
+      } finally {
+        mem.close();
+      }
+    });
+
+    it("keeps distinct owner-signed usage scopes separate, not caller-asserted scope changes", async () => {
+      const a = usageAuthority({ id: "scope-a", max_calls: 1 });
+      const b = usageAuthority({ id: "scope-b", max_calls: 1 });
+      const { grant: original, mint, principalKeySource } = await setup(a, { singleUse: true });
+      const { db, mem } = createD1();
+      const opts = { principalKeySource, db };
+      try {
+        const tampered = await post(correlated(b, original), opts);
+        expect(tampered.decision).toBe("BLOCK");
+        expect(tampered.reason_codes).toContain("GRANT_AUTHORITY_MISMATCH");
+        expect(consumedCount(mem)).toBe(0);
+        expect((await post(correlated(a, original), opts)).decision).toBe("ALLOW");
+        const freshScope = await mint(b);
+        expect((await post(correlated(b, freshScope), opts)).decision).toBe("ALLOW");
+        expect(consumedCount(mem)).toBe(2);
+        expect(mem.prepare("SELECT calls FROM usage_ledger ORDER BY usage_key").all()).toEqual([{ calls: 1 }, { calls: 1 }]);
+      } finally {
+        mem.close();
+      }
+    });
   });
 
   it("concurrent calls cannot all take the last headroom", async () => {
