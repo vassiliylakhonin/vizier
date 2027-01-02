@@ -24,7 +24,7 @@ a Bash/Zsh shell with internet access. The network/install time can vary.
 From a fresh scratch directory:
 
 ```sh
-npm install @agenda-intelligence/vizier-mcp-proxy@0.5.22
+npm install @agenda-intelligence/vizier-mcp-proxy@0.5.23
 node --input-type=module <<'JS' | npx --no-install vizier explain -
 const args = {
   agent: { id: "example-agent", owner: "example-owner" },
@@ -127,9 +127,9 @@ throwaway credential or key for a real integration.
 
 ## Published clients
 
-As checked on 2026-12-30, npm has SDK `0.5.19` and MCP Proxy `0.5.22`.
+As checked on 2027-01-02, npm has SDK `0.5.19` and MCP Proxy `0.5.23`.
 The published Python baseline remains `vizier-guard 0.3.5`.
-Both releases verify `/v1/verify` receipt JWS signatures, so the published path
+The SDK and Python client verify `/v1/verify` receipt JWS signatures, so the published path
 runs the same `--signed` demo as current source. CI runs both modes (`--signed`
 and hash-only) against exactly these published versions.
 

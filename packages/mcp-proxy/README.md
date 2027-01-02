@@ -20,7 +20,7 @@ receipt-verification demo, see the [first-BLOCK walkthrough](https://github.com/
 
 ## ⚡ Quickstart
 
-Requires Node.js 24+. This guide targets proxy 0.5.23 with its exact SDK dependency 0.5.19. Use the registry command below once 0.5.23 is published; before publication, use a source-built local tarball as described in the pinned-definition example. 0.5.22 remains the previous published version.
+Requires Node.js 24+. Install published proxy 0.5.23 with its exact SDK dependency 0.5.19 using the registry command below. The optional pinned-definition example supports both the source checkout and the installed package.
 For real enforcement, set the integration credential
 `VIZIER_API_KEY` and a distinct client bearer token `VIZIER_PROXY_CLIENT_TOKEN`
 in the operator's protected environment rather than passing secrets on the command line:
@@ -159,10 +159,8 @@ existing name-scoped grants and configurations remain unchanged.
      --tool-definition-pins /operator/pins.json
    ```
 
-   To use a locally built 0.5.23 tarball before publication, run
-   `npm pack --workspace @agenda-intelligence/vizier-mcp-proxy` from the
-   built checkout and install that archive in a clean operator directory
-   alongside the exact SDK 0.5.19. Use the absolute local tarball path.
+   To use the published npm package instead, install it in a clean operator
+   directory with the exact SDK dependency using the Quickstart command above.
    In step 2, from that installation directory, import the helper with
    `import { fingerprintToolDefinition } from "@agenda-intelligence/vizier-mcp-proxy";`
    instead of the source-build import (the principal still signs in a
