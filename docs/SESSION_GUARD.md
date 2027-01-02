@@ -1,6 +1,6 @@
 # Session guard and policy probes
 
-Originally included in the v0.5.18 GitHub Release archives. The Node MCP proxy containing this session guard is published on npm as `@agenda-intelligence/vizier-mcp-proxy@0.5.22` (verified 30 December 2026); the guard is not a separate PyPI package.
+Originally included in the v0.5.18 GitHub Release archives. The Node MCP proxy containing this session guard is published on npm as `@agenda-intelligence/vizier-mcp-proxy@0.5.23` (verified 2 January 2027); the guard is not a separate PyPI package.
 
 The Node MCP enforcement proxy now blocks the third consecutive identical tool
 call within 30 seconds by default. The identity is the tool name plus canonical

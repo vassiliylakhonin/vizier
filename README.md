@@ -15,9 +15,9 @@ Vizier evaluates proposed tool calls against **owner-signed, scoped, expiring pe
 [![Release](https://img.shields.io/github/v/release/vassiliylakhonin/vizier)](https://github.com/vassiliylakhonin/vizier/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Published npm packages (verified 2026-12-30):** [SDK `0.5.19`](https://www.npmjs.com/package/@agenda-intelligence/vizier-sdk/v/0.5.19), [Gated Deploy `0.5.19`](https://www.npmjs.com/package/@agenda-intelligence/vizier-gated-deploy/v/0.5.19), and [MCP Proxy `0.5.22`](https://www.npmjs.com/package/@agenda-intelligence/vizier-mcp-proxy/v/0.5.22). Proxy and Gated Deploy depend on SDK `0.5.19`. Python publication is separate; the published Python baseline remains `vizier-guard 0.3.5`.
+**Published npm packages (verified 2027-01-02):** [SDK `0.5.19`](https://www.npmjs.com/package/@agenda-intelligence/vizier-sdk/v/0.5.19), [Gated Deploy `0.5.19`](https://www.npmjs.com/package/@agenda-intelligence/vizier-gated-deploy/v/0.5.19), and [MCP Proxy `0.5.23`](https://www.npmjs.com/package/@agenda-intelligence/vizier-mcp-proxy/v/0.5.23). Proxy and Gated Deploy depend on SDK `0.5.19`. Python publication is separate; the published Python baseline remains `vizier-guard 0.3.5`.
 
-**Prepared, not published:** MCP Proxy `0.5.23` adds [optional operator-approved tool-definition pins](packages/mcp-proxy/README.md#operator-approved-tool-definitions-source-checkout-opt-in). The SDK dependency remains `0.5.19`; published package versions above are unchanged.
+**MCP Proxy 0.5.23:** Adds [optional operator-approved tool-definition pins](packages/mcp-proxy/README.md#operator-approved-tool-definitions-source-checkout-opt-in). The archive from #232 was published on 2027-01-02 and verified byte-for-byte against the tested build. The SDK dependency remains `0.5.19`; no other package was released.
 
 [Two-minute npm result](docs/FIRST_BLOCK.md#first-explained-result-in-two-minutes) · [TypeScript and Python demo](docs/FIRST_BLOCK.md#current-source-signed-receipts) · [LangGraph before-action acceptance](docs/LANGGRAPH_BEFORE_ACTION.md) · [Signed delegation](#start-with-signed-delegation) · [API reference](https://vizier.agendamcp.dpdns.org/docs) · [Threat model](docs/THREAT_MODEL.md) · [Incident triage worksheet](docs/INCIDENT_TRIAGE.md)
 
